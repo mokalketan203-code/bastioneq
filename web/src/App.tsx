@@ -1,0 +1,619 @@
+import { useState, useEffect } from 'react';
+import { 
+  Shield, Server, Lock, FileText, AlertTriangle, 
+  CheckCircle, Play, Building, Activity, RefreshCw 
+} from 'lucide-react';
+import { api, setSessionToken } from './api';
+import { Organization, Environment, Workload, Policy, SecurityEvent, AuditEvent, SimulationResult } from './types';
+
+export function App() {
+  const [activeTab, setActiveTab] = useState<'overview' | 'workloads' | 'policies' | 'simulator' | 'security' | 'audit' | 'licensing'>('overview');
+  const [healthStatus, setHealthStatus] = useState<string>('Checking...');
+  const [currentOrg, setCurrentOrg] = useState<Organization | null>(null);
+  const [currentEnv, setCurrentEnv] = useState<Environment | null>(null);
+  const [workloads, setWorkloads] = useState<Workload[]>([]);
+  const [policies, setPolicies] = useState<Policy[]>([]);
+  const [securityEvents, setSecurityEvents] = useState<SecurityEvent[]>([]);
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Simulation Form State
+  const [simSource, setSimSource] = useState('spiffe://prod.acme.securemesh/ns/prod/sa/order-service');
+  const [simDest, setSimDest] = useState('spiffe://prod.acme.securemesh/ns/prod/sa/payment-service');
+  const [simMethod, setSimMethod] = useState('POST');
+  const [simPath, setSimPath] = useState('/v1/charges');
+  const [simResult, setSimResult] = useState<SimulationResult | null>(null);
+
+  // Initial Bootstrap & Auth
+  useEffect(() => {
+    async function init() {
+      try {
+        // Check Health
+        const ready = await api.checkReady().catch(() => ({ status: 'unavailable', database: 'disconnected' }));
+        setHealthStatus(ready.status === 'ready' ? 'System Operational' : 'Degraded');
+
+        // Authenticate as default admin
+        const token = await api.authenticate('admin-demo', 'org-acme-1', 'org_admin', true);
+        setSessionToken(token);
+
+        // Fetch Orgs
+        let orgs = await api.listOrganizations().catch(() => []);
+        if (orgs.length === 0) {
+          // Create default bootstrap org if empty
+          const created = await api.createOrganization({
+            name: 'Acme Payments Corp',
+            slug: 'acme-payments',
+            plan: 'business',
+          });
+          orgs = [created];
+        }
+        const selectedOrg = orgs[0];
+        setCurrentOrg(selectedOrg);
+
+        // Fetch Envs
+        let envs = await api.listEnvironments(selectedOrg.id).catch(() => []);
+        if (envs.length === 0) {
+          const createdEnv = await api.createEnvironment({
+            organization_id: selectedOrg.id,
+            name: 'production-aws',
+            trust_domain: 'prod.acme.securemesh',
+            description: 'Main production hybrid cloud environment',
+          });
+          envs = [createdEnv];
+        }
+        const selectedEnv = envs[0];
+        setCurrentEnv(selectedEnv);
+
+        await refreshData(selectedEnv.id);
+      } catch (err: any) {
+        setErrorMsg(err.message);
+      }
+    }
+    init();
+  }, []);
+
+  async function refreshData(envId: string) {
+    try {
+      const [wList, pList, sEvents, aEvents] = await Promise.all([
+        api.listWorkloads(envId).catch(() => []),
+        api.listPolicies(envId).catch(() => []),
+        api.listSecurityEvents(envId).catch(() => []),
+        api.listAuditEvents().catch(() => []),
+      ]);
+      setWorkloads(wList);
+      setPolicies(pList);
+      setSecurityEvents(sEvents);
+      setAuditEvents(aEvents);
+    } catch (e: any) {
+      setErrorMsg(e.message);
+    }
+  }
+
+  async function handleCreateDefaultWorkload() {
+    if (!currentEnv) return;
+    try {
+      const name = prompt('Enter workload name (e.g. payment-service):', 'payment-service');
+      if (!name) return;
+      const spiffeId = `spiffe://${currentEnv.trust_domain}/ns/prod/sa/${name}`;
+      await api.createWorkload({
+        environment_id: currentEnv.id,
+        name,
+        spiffe_id: spiffeId,
+      });
+      await refreshData(currentEnv.id);
+    } catch (e: any) {
+      alert(`Registration failed: ${e.message}`);
+    }
+  }
+
+  async function handleCreateDefaultPolicy() {
+    if (!currentEnv) return;
+    try {
+      await api.createPolicy({
+        environment_id: currentEnv.id,
+        name: 'orders-to-payments',
+        description: 'Allow orders to process payments via mTLS',
+        rules: [
+          {
+            source_spiffe_id: `spiffe://${currentEnv.trust_domain}/ns/prod/sa/order-service`,
+            destination_spiffe_id: `spiffe://${currentEnv.trust_domain}/ns/prod/sa/payment-service`,
+            protocol: 'http',
+            methods: ['POST', 'GET'],
+            paths: ['/v1/charges', '/v1/refunds'],
+            action: 'ALLOW',
+          },
+        ],
+      });
+      await refreshData(currentEnv.id);
+    } catch (e: any) {
+      alert(`Policy creation failed: ${e.message}`);
+    }
+  }
+
+  async function handleRunSimulation() {
+    if (policies.length === 0) {
+      alert('Please create at least one policy before running simulation.');
+      return;
+    }
+    try {
+      const targetPolicy = policies[0];
+      const res = await api.simulatePolicy(targetPolicy.id, {
+        source_spiffe_id: simSource,
+        destination_spiffe_id: simDest,
+        protocol: 'http',
+        method: simMethod,
+        path: simPath,
+      });
+      setSimResult(res);
+    } catch (e: any) {
+      alert(`Simulation error: ${e.message}`);
+    }
+  }
+
+  async function handleDeployPolicy(policyId: string) {
+    try {
+      const res = await api.deployPolicy(policyId);
+      alert(`Policy deployed successfully! Envoy xDS Hash: ${res.config_hash.substring(0, 16)}...`);
+      if (currentEnv) refreshData(currentEnv.id);
+    } catch (e: any) {
+      alert(`Deployment failed: ${e.message}`);
+    }
+  }
+
+  return (
+    <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#090d16', color: '#e2e8f0', fontFamily: 'Inter, sans-serif' }}>
+      {/* Sidebar */}
+      <aside style={{ width: '260px', backgroundColor: '#0f172a', borderRight: '1px solid #1e293b', display: 'flex', flexDirection: 'column' }}>
+        <div style={{ padding: '20px', borderBottom: '1px solid #1e293b', display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <Shield style={{ color: '#38bdf8', width: '28px', height: '28px' }} />
+          <div>
+            <div style={{ fontWeight: 700, fontSize: '18px', color: '#f8fafc' }}>SecureMesh</div>
+            <div style={{ fontSize: '11px', color: '#94a3b8' }}>Zero-Trust Platform</div>
+          </div>
+        </div>
+
+        <nav style={{ padding: '16px 8px', display: 'flex', flexDirection: 'column', gap: '4px', flex: 1 }}>
+          {[
+            { id: 'overview', label: 'Overview', icon: Activity },
+            { id: 'workloads', label: 'Workloads & SPIFFE', icon: Server },
+            { id: 'policies', label: 'Zero-Trust Policies', icon: Lock },
+            { id: 'simulator', label: 'Dry-Run Simulator', icon: Play },
+            { id: 'security', label: 'Security Telemetry', icon: AlertTriangle },
+            { id: 'audit', label: 'Compliance Audit', icon: FileText },
+            { id: 'licensing', label: 'Plans & Quotas', icon: Building },
+          ].map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setActiveTab(item.id as any)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '12px',
+                  padding: '10px 14px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  backgroundColor: isActive ? '#1e293b' : 'transparent',
+                  color: isActive ? '#38bdf8' : '#94a3b8',
+                  fontWeight: isActive ? 600 : 500,
+                  fontSize: '14px',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                <Icon style={{ width: '18px', height: '18px' }} />
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Footer status */}
+        <div style={{ padding: '16px', borderTop: '1px solid #1e293b', fontSize: '12px', color: '#64748b' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+            <div style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: healthStatus.includes('Operational') ? '#22c55e' : '#eab308' }} />
+            <span style={{ color: '#cbd5e1' }}>{healthStatus}</span>
+          </div>
+          <div>Env: {currentEnv?.name || 'Loading...'}</div>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <main style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+        {/* Header */}
+        <header style={{ height: '64px', borderBottom: '1px solid #1e293b', backgroundColor: '#0b1120', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 24px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+            <span style={{ fontSize: '14px', color: '#94a3b8' }}>Organization:</span>
+            <span style={{ fontWeight: 600, color: '#f1f5f9' }}>{currentOrg?.name} ({currentOrg?.plan?.toUpperCase()})</span>
+            <span style={{ fontSize: '14px', color: '#94a3b8', marginLeft: '16px' }}>Trust Domain:</span>
+            <span style={{ fontFamily: 'monospace', backgroundColor: '#1e293b', padding: '3px 8px', borderRadius: '4px', fontSize: '12px', color: '#38bdf8' }}>
+              {currentEnv?.trust_domain}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <button
+              onClick={() => currentEnv && refreshData(currentEnv.id)}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '6px', border: '1px solid #334155', backgroundColor: '#1e293b', color: '#e2e8f0', fontSize: '13px', cursor: 'pointer' }}
+            >
+              <RefreshCw style={{ width: '14px', height: '14px' }} />
+              Refresh
+            </button>
+            <span style={{ fontSize: '12px', padding: '4px 10px', borderRadius: '12px', backgroundColor: '#0284c7', color: '#ffffff', fontWeight: 600 }}>
+              Role: Org Administrator
+            </span>
+          </div>
+        </header>
+
+        {/* Content Body */}
+        <div style={{ padding: '24px', overflowY: 'auto', flex: 1 }}>
+          {errorMsg && (
+            <div style={{ padding: '12px 16px', backgroundColor: '#450a0a', border: '1px solid #dc2626', borderRadius: '6px', color: '#fca5a5', marginBottom: '20px', fontSize: '14px' }}>
+              {errorMsg}
+            </div>
+          )}
+
+          {/* TAB 1: OVERVIEW */}
+          {activeTab === 'overview' && (
+            <div>
+              <h1 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '20px' }}>Security & Workload Overview</h1>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', marginBottom: '24px' }}>
+                {[
+                  { label: 'Protected Workloads', val: workloads.length, sub: 'Cryptographically Attested' },
+                  { label: 'Active Policies', val: policies.length, sub: 'Default-Deny Enforced' },
+                  { label: 'Security Decisions', val: securityEvents.length, sub: 'Evaluated by Sidecars' },
+                  { label: 'Audit Records', val: auditEvents.length, sub: 'Append-Only Ledger' },
+                ].map((stat, idx) => (
+                  <div key={idx} style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', padding: '20px' }}>
+                    <div style={{ fontSize: '13px', color: '#94a3b8', marginBottom: '6px' }}>{stat.label}</div>
+                    <div style={{ fontSize: '32px', fontWeight: 700, color: '#f8fafc' }}>{stat.val}</div>
+                    <div style={{ fontSize: '11px', color: '#38bdf8', marginTop: '4px' }}>{stat.sub}</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Zero-Trust Architecture Guarantee Card */}
+              <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', padding: '20px', marginBottom: '24px' }}>
+                <h3 style={{ fontSize: '16px', fontWeight: 600, color: '#f8fafc', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Shield style={{ color: '#22c55e', width: '20px', height: '20px' }} />
+                  Zero-Trust Guarantee & Fail-Safe Architecture
+                </h3>
+                <p style={{ fontSize: '14px', color: '#94a3b8', lineHeight: 1.6 }}>
+                  SecureMesh enforces strict <strong>TLS 1.3 Mutual Authentication (mTLS)</strong> with kernel-attested SPIFFE IDs. 
+                  All inter-service traffic defaults to <strong>DENY</strong> unless an explicit, compiled policy permits the specific method, path, and port. 
+                  Data-plane sidecars operate independently and maintain policy enforcement even during total control plane network partitions.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: WORKLOADS */}
+          {activeTab === 'workloads' && (
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+                <div>
+                  <h1 style={{ fontSize: '24px', fontWeight: 700 }}>Workload Inventory</h1>
+                  <p style={{ fontSize: '13px', color: '#94a3b8' }}>Cryptographic SPIFFE identities registered in trust domain {currentEnv?.trust_domain}</p>
+                </div>
+                <button
+                  onClick={handleCreateDefaultWorkload}
+                  style={{ backgroundColor: '#0284c7', color: '#fff', border: 'none', borderRadius: '6px', padding: '8px 16px', fontWeight: 600, cursor: 'pointer', fontSize: '14px' }}
+                >
+                  + Register Workload
+                </button>
+              </div>
+
+              <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', overflow: 'hidden' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid #1e293b', color: '#94a3b8' }}>
+                      <th style={{ padding: '12px 16px' }}>Service Name</th>
+                      <th style={{ padding: '12px 16px' }}>Verifiable SPIFFE ID</th>
+                      <th style={{ padding: '12px 16px' }}>Attestation Status</th>
+                      <th style={{ padding: '12px 16px' }}>Active Config</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {workloads.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} style={{ padding: '24px', textAlign: 'center', color: '#64748b' }}>
+                          No workloads registered yet. Click "+ Register Workload" above to register your first service.
+                        </td>
+                      </tr>
+                    ) : (
+                      workloads.map((w) => (
+                        <tr key={w.id} style={{ borderBottom: '1px solid #1e293b' }}>
+                          <td style={{ padding: '12px 16px', fontWeight: 600, color: '#f8fafc' }}>{w.name}</td>
+                          <td style={{ padding: '12px 16px', fontFamily: 'monospace', color: '#38bdf8' }}>{w.spiffe_id}</td>
+                          <td style={{ padding: '12px 16px' }}>
+                            <span style={{ padding: '3px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 600, backgroundColor: '#064e3b', color: '#34d399' }}>
+                              {w.status.toUpperCase()}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 16px', color: '#94a3b8' }}>{w.active_config_version || 'v1.0 (Latest)'}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: POLICIES */}
+          {activeTab === 'policies' && (
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+                <div>
+                  <h1 style={{ fontSize: '24px', fontWeight: 700 }}>Zero-Trust Policies</h1>
+                  <p style={{ fontSize: '13px', color: '#94a3b8' }}>Declarative communication authorization rules with Envoy xDS compilation</p>
+                </div>
+                <button
+                  onClick={handleCreateDefaultPolicy}
+                  style={{ backgroundColor: '#0284c7', color: '#fff', border: 'none', borderRadius: '6px', padding: '8px 16px', fontWeight: 600, cursor: 'pointer', fontSize: '14px' }}
+                >
+                  + Create Policy Draft
+                </button>
+              </div>
+
+              {policies.length === 0 ? (
+                <div style={{ padding: '40px', textAlign: 'center', backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', color: '#64748b' }}>
+                  No policies created. Click "+ Create Policy Draft" to define service-to-service communication rules.
+                </div>
+              ) : (
+                policies.map((p) => (
+                  <div key={p.id} style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', padding: '20px', marginBottom: '16px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                      <div>
+                        <span style={{ fontSize: '16px', fontWeight: 600, color: '#f8fafc' }}>{p.name}</span>
+                        <span style={{ marginLeft: '12px', padding: '2px 8px', borderRadius: '10px', fontSize: '11px', backgroundColor: '#1e293b', color: '#38bdf8' }}>
+                          Version {p.current_version}
+                        </span>
+                        <span style={{ marginLeft: '8px', padding: '2px 8px', borderRadius: '10px', fontSize: '11px', backgroundColor: p.status === 'deployed' ? '#064e3b' : '#312e81', color: p.status === 'deployed' ? '#34d399' : '#818cf8' }}>
+                          {p.status.toUpperCase()}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <button
+                          onClick={() => handleDeployPolicy(p.id)}
+                          style={{ backgroundColor: '#059669', color: '#fff', border: 'none', borderRadius: '4px', padding: '6px 12px', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
+                        >
+                          Compile & Deploy
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{ fontSize: '13px', color: '#94a3b8', marginBottom: '12px' }}>{p.description}</div>
+
+                    <div style={{ backgroundColor: '#090d16', borderRadius: '6px', padding: '12px' }}>
+                      <div style={{ fontSize: '12px', fontWeight: 600, color: '#cbd5e1', marginBottom: '8px' }}>Active Rules ({p.rules.length}):</div>
+                      {p.rules.map((r, rIdx) => (
+                        <div key={rIdx} style={{ fontSize: '12px', fontFamily: 'monospace', color: '#38bdf8', marginBottom: '4px' }}>
+                          [{r.action}] {r.source_spiffe_id} &rarr; {r.destination_spiffe_id} ({r.methods?.join(', ')} {r.paths?.join(', ')})
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {/* TAB 4: SIMULATOR */}
+          {activeTab === 'simulator' && (
+            <div>
+              <h1 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '8px' }}>Dry-Run Policy Simulator</h1>
+              <p style={{ fontSize: '13px', color: '#94a3b8', marginBottom: '20px' }}>
+                Evaluate authorization decisions before deploying policies. Test against zero-trust default-deny invariants.
+              </p>
+
+              <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', padding: '20px', marginBottom: '24px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Caller SPIFFE ID (Source)</label>
+                    <input
+                      value={simSource}
+                      onChange={(e) => setSimSource(e.target.value)}
+                      style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px', fontFamily: 'monospace' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Destination SPIFFE ID</label>
+                    <input
+                      value={simDest}
+                      onChange={(e) => setSimDest(e.target.value)}
+                      style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px', fontFamily: 'monospace' }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: '16px', marginBottom: '20px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>HTTP Method</label>
+                    <select
+                      value={simMethod}
+                      onChange={(e) => setSimMethod(e.target.value)}
+                      style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
+                    >
+                      <option value="POST">POST</option>
+                      <option value="GET">GET</option>
+                      <option value="PUT">PUT</option>
+                      <option value="DELETE">DELETE</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>URI Path</label>
+                    <input
+                      value={simPath}
+                      onChange={(e) => setSimPath(e.target.value)}
+                      style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
+                    />
+                  </div>
+                </div>
+
+                <button
+                  onClick={handleRunSimulation}
+                  style={{ display: 'flex', alignItems: 'center', gap: '8px', backgroundColor: '#0284c7', color: '#fff', border: 'none', borderRadius: '6px', padding: '10px 20px', fontWeight: 600, cursor: 'pointer', fontSize: '14px' }}
+                >
+                  <Play style={{ width: '16px', height: '16px' }} />
+                  Evaluate Request Verdict
+                </button>
+              </div>
+
+              {simResult && (
+                <div style={{ 
+                  backgroundColor: simResult.allowed ? '#064e3b' : '#450a0a', 
+                  border: `1px solid ${simResult.allowed ? '#059669' : '#dc2626'}`, 
+                  borderRadius: '8px', 
+                  padding: '20px' 
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
+                    {simResult.allowed ? (
+                      <CheckCircle style={{ color: '#34d399', width: '24px', height: '24px' }} />
+                    ) : (
+                      <AlertTriangle style={{ color: '#f87171', width: '24px', height: '24px' }} />
+                    )}
+                    <span style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc' }}>
+                      DECISION: {simResult.decision}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '14px', color: '#f1f5f9', marginTop: '6px' }}>
+                    {simResult.explanation}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 5: SECURITY TELEMETRY */}
+          {activeTab === 'security' && (
+            <div>
+              <h1 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '8px' }}>Security Telemetry Events</h1>
+              <p style={{ fontSize: '13px', color: '#94a3b8', marginBottom: '20px' }}>Real-time proxy enforcement decisions and anomalous connection attempts</p>
+
+              <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', overflow: 'hidden' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid #1e293b', color: '#94a3b8' }}>
+                      <th style={{ padding: '12px 16px' }}>Timestamp</th>
+                      <th style={{ padding: '12px 16px' }}>Decision</th>
+                      <th style={{ padding: '12px 16px' }}>Source SPIFFE ID</th>
+                      <th style={{ padding: '12px 16px' }}>Destination SPIFFE ID</th>
+                      <th style={{ padding: '12px 16px' }}>Request Target</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {securityEvents.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ padding: '24px', textAlign: 'center', color: '#64748b' }}>
+                          No security events recorded in the current timeframe.
+                        </td>
+                      </tr>
+                    ) : (
+                      securityEvents.map((ev) => (
+                        <tr key={ev.id} style={{ borderBottom: '1px solid #1e293b' }}>
+                          <td style={{ padding: '12px 16px', color: '#94a3b8' }}>{new Date(ev.timestamp).toLocaleTimeString()}</td>
+                          <td style={{ padding: '12px 16px' }}>
+                            <span style={{ 
+                              padding: '2px 8px', 
+                              borderRadius: '10px', 
+                              fontSize: '11px', 
+                              fontWeight: 600, 
+                              backgroundColor: ev.decision === 'PERMITTED' ? '#064e3b' : '#450a0a',
+                              color: ev.decision === 'PERMITTED' ? '#34d399' : '#f87171' 
+                            }}>
+                              {ev.decision}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 16px', fontFamily: 'monospace', color: '#38bdf8' }}>{ev.source_identity}</td>
+                          <td style={{ padding: '12px 16px', fontFamily: 'monospace', color: '#f8fafc' }}>{ev.destination_identity}</td>
+                          <td style={{ padding: '12px 16px', color: '#cbd5e1' }}>{ev.method} {ev.path}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 6: AUDIT */}
+          {activeTab === 'audit' && (
+            <div>
+              <h1 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '8px' }}>Tamper-Resistant Audit Log</h1>
+              <p style={{ fontSize: '13px', color: '#94a3b8', marginBottom: '20px' }}>Append-only compliance audit trail with cryptographic SHA-256 payload integrity</p>
+
+              <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', overflow: 'hidden' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid #1e293b', color: '#94a3b8' }}>
+                      <th style={{ padding: '12px 16px' }}>Timestamp</th>
+                      <th style={{ padding: '12px 16px' }}>Actor</th>
+                      <th style={{ padding: '12px 16px' }}>Action</th>
+                      <th style={{ padding: '12px 16px' }}>Resource</th>
+                      <th style={{ padding: '12px 16px' }}>Cryptographic Hash</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {auditEvents.map((a) => (
+                      <tr key={a.id} style={{ borderBottom: '1px solid #1e293b' }}>
+                        <td style={{ padding: '12px 16px', color: '#94a3b8' }}>{new Date(a.timestamp).toLocaleString()}</td>
+                        <td style={{ padding: '12px 16px', color: '#f8fafc' }}>{a.actor_id} ({a.actor_role})</td>
+                        <td style={{ padding: '12px 16px', fontWeight: 600, color: '#38bdf8' }}>{a.action}</td>
+                        <td style={{ padding: '12px 16px', color: '#cbd5e1' }}>{a.resource_type}:{a.resource_id.substring(0, 8)}...</td>
+                        <td style={{ padding: '12px 16px', fontFamily: 'monospace', fontSize: '11px', color: '#64748b' }}>{a.payload_hash.substring(0, 16)}...</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 7: LICENSING & QUOTAS */}
+          {activeTab === 'licensing' && (
+            <div>
+              <h1 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '8px' }}>Plans & Quotas Management</h1>
+              <p style={{ fontSize: '13px', color: '#94a3b8', marginBottom: '20px' }}>Commercial SaaS subscription entitlements and self-hosted Ed25519 offline license validation</p>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', marginBottom: '24px' }}>
+                {[
+                  { name: 'Starter', price: '$499 / mo', workloads: '20 Workloads', envs: '2 Environments', active: currentOrg?.plan === 'starter' },
+                  { name: 'Business', price: '$1,999 / mo', workloads: '100 Workloads', envs: '10 Environments', active: currentOrg?.plan === 'business' },
+                  { name: 'Enterprise', price: 'Custom', workloads: 'Unlimited Workloads', envs: 'Unlimited Environments', active: currentOrg?.plan === 'enterprise' },
+                ].map((tier, idx) => (
+                  <div key={idx} style={{ 
+                    backgroundColor: '#0f172a', 
+                    border: `2px solid ${tier.active ? '#0284c7' : '#1e293b'}`, 
+                    borderRadius: '8px', 
+                    padding: '20px' 
+                  }}>
+                    <div style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc' }}>{tier.name}</div>
+                    <div style={{ fontSize: '24px', fontWeight: 800, color: '#38bdf8', margin: '8px 0' }}>{tier.price}</div>
+                    <ul style={{ fontSize: '13px', color: '#94a3b8', lineHeight: 1.8, paddingLeft: '18px', margin: '16px 0' }}>
+                      <li>{tier.workloads}</li>
+                      <li>{tier.envs}</li>
+                      <li>Full SPIFFE/SPIRE Attestation</li>
+                      <li>Envoy Dynamic xDS Generation</li>
+                    </ul>
+                    {tier.active ? (
+                      <div style={{ textAlign: 'center', padding: '6px', backgroundColor: '#0369a1', color: '#fff', borderRadius: '4px', fontWeight: 600, fontSize: '12px' }}>
+                        Current Active Plan
+                      </div>
+                    ) : (
+                      <button style={{ width: '100%', padding: '6px', backgroundColor: '#1e293b', border: '1px solid #334155', color: '#cbd5e1', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }}>
+                        Upgrade Plan
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}

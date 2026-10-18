@@ -1,0 +1,84 @@
+export interface Organization {
+  id: string;
+  name: string;
+  slug: string;
+  plan: 'starter' | 'business' | 'enterprise';
+  status: string;
+  created_at: string;
+}
+
+export interface Environment {
+  id: string;
+  organization_id: string;
+  name: string;
+  trust_domain: string;
+  description?: string;
+  created_at: string;
+}
+
+export interface Workload {
+  id: string;
+  organization_id: string;
+  environment_id: string;
+  name: string;
+  spiffe_id: string;
+  status: 'active' | 'pending_attestation' | 'degraded' | 'offline';
+  active_config_version?: string;
+  last_heartbeat?: string;
+}
+
+export interface PolicyRule {
+  source_spiffe_id: string;
+  destination_spiffe_id: string;
+  protocol: 'http' | 'grpc' | 'tcp';
+  methods?: string[];
+  paths?: string[];
+  ports?: number[];
+  action: 'ALLOW' | 'DENY';
+}
+
+export interface Policy {
+  id: string;
+  organization_id: string;
+  environment_id: string;
+  name: string;
+  description?: string;
+  status: 'draft' | 'validated' | 'deployed' | 'rolled_back';
+  current_version: number;
+  rules: PolicyRule[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SecurityEvent {
+  id: string;
+  timestamp: string;
+  environment_id: string;
+  source_identity: string;
+  destination_identity: string;
+  protocol: string;
+  method?: string;
+  path?: string;
+  decision: 'PERMITTED' | 'DENIED_UNAUTHORIZED' | 'DENIED_EXPIRED_CERT' | 'RATE_LIMITED';
+  severity: 'INFO' | 'WARNING' | 'CRITICAL';
+  policy_id?: string;
+}
+
+export interface AuditEvent {
+  id: string;
+  timestamp: string;
+  actor_id: string;
+  actor_role: string;
+  action: string;
+  resource_type: string;
+  resource_id: string;
+  payload_hash: string;
+  payload?: Record<string, any>;
+}
+
+export interface SimulationResult {
+  decision: 'PERMITTED' | 'DENIED_DEFAULT' | 'DENIED_EXPLICIT';
+  allowed: boolean;
+  matched_rule?: number;
+  explanation: string;
+}

@@ -1,0 +1,328 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/securemesh/securemesh/internal/api/handlers"
+	"github.com/securemesh/securemesh/internal/api/middleware"
+	"github.com/securemesh/securemesh/internal/auth"
+	"github.com/securemesh/securemesh/internal/config"
+	"github.com/securemesh/securemesh/internal/database"
+	"github.com/securemesh/securemesh/internal/models"
+	"github.com/securemesh/securemesh/internal/telemetry"
+)
+
+// Server coordinates HTTP routing, security middlewares, and lifecycle control.
+type Server struct {
+	cfg          *config.Config
+	store        database.Store
+	tokenManager *auth.TokenManager
+	logger       *telemetry.Logger
+	httpServer   *http.Server
+}
+
+// NewServer builds and wires the SecureMesh HTTP Server.
+func NewServer(cfg *config.Config, store database.Store, tokenManager *auth.TokenManager, logger *telemetry.Logger) *Server {
+	s := &Server{
+		cfg:          cfg,
+		store:        store,
+		tokenManager: tokenManager,
+		logger:       logger,
+	}
+
+	mux := http.NewServeMux()
+	s.registerRoutes(mux)
+
+	// Apply outer middlewares: size limiter -> correlation & panic recovery & logging
+	var rootHandler http.Handler = mux
+	rootHandler = middleware.RequestSizeLimiter(cfg.Server.MaxBodyBytes)(rootHandler)
+	rootHandler = middleware.CorrelationMiddleware(logger)(rootHandler)
+
+	s.httpServer = &http.Server{
+		Addr:           fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port),
+		Handler:        rootHandler,
+		ReadTimeout:    cfg.Server.ReadTimeout,
+		WriteTimeout:   cfg.Server.WriteTimeout,
+		IdleTimeout:    cfg.Server.IdleTimeout,
+		MaxHeaderBytes: cfg.Server.MaxHeaderBytes,
+	}
+
+	return s
+}
+
+func (s *Server) registerRoutes(mux *http.ServeMux) {
+	healthH := handlers.NewHealthHandler(s.store)
+	orgH := handlers.NewOrganizationHandler(s.store)
+	envH := handlers.NewEnvironmentHandler(s.store)
+	workloadH := handlers.NewWorkloadHandler(s.store)
+	policyH := handlers.NewPolicyHandler(s.store)
+
+	// Public Health Probes
+	mux.HandleFunc("/healthz", healthH.Liveness)
+	mux.HandleFunc("/readyz", healthH.Readiness)
+
+	// Public Auth Helper (Issues tokens for development/testing)
+	mux.HandleFunc("/v1/auth/token", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Only POST allowed")
+			return
+		}
+		var req struct {
+			UserID          string `json:"user_id"`
+			OrganizationID  string `json:"organization_id"`
+			Role            string `json:"role"`
+			IsPlatformAdmin bool   `json:"is_platform_admin"`
+		}
+		if err := handlers.ReadJSON(r, &req); err != nil {
+			handlers.WriteError(w, r, http.StatusBadRequest, "INVALID_BODY", "Invalid JSON")
+			return
+		}
+		if req.UserID == "" {
+			req.UserID = "user-default"
+		}
+		if req.Role == "" {
+			req.Role = "org_admin"
+		}
+
+		token, err := s.tokenManager.GenerateToken(req.UserID, req.OrganizationID, req.Role, req.IsPlatformAdmin, 24*time.Hour)
+		if err != nil {
+			handlers.WriteError(w, r, http.StatusInternalServerError, "TOKEN_ERROR", err.Error())
+			return
+		}
+
+		handlers.WriteJSON(w, http.StatusOK, map[string]interface{}{
+			"access_token": token,
+			"token_type":   "Bearer",
+			"expires_in":   86400,
+		})
+	})
+
+	authMiddleware := middleware.AuthMiddleware(s.tokenManager)
+
+	// Organizations
+	mux.HandleFunc("/v1/organizations", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			orgH.CreateOrganization(w, r)
+		case http.MethodGet:
+			authMiddleware(http.HandlerFunc(orgH.ListOrganizations)).ServeHTTP(w, r)
+		default:
+			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+		}
+	})
+
+	mux.HandleFunc("/v1/organizations/", func(w http.ResponseWriter, r *http.Request) {
+		orgID := strings.TrimPrefix(r.URL.Path, "/v1/organizations/")
+		if orgID == "" || strings.Contains(orgID, "/") {
+			handlers.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Endpoint not found")
+			return
+		}
+		if r.Method != http.MethodGet {
+			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+			return
+		}
+		authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			orgH.GetOrganization(w, r, orgID)
+		})).ServeHTTP(w, r)
+	})
+
+	// Environments
+	mux.HandleFunc("/v1/environments", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			authMiddleware(middleware.RequirePermission(auth.PermEnvWrite)(http.HandlerFunc(envH.CreateEnvironment))).ServeHTTP(w, r)
+		case http.MethodGet:
+			authMiddleware(middleware.RequirePermission(auth.PermEnvRead)(http.HandlerFunc(envH.ListEnvironments))).ServeHTTP(w, r)
+		default:
+			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+		}
+	})
+
+	mux.HandleFunc("/v1/environments/", func(w http.ResponseWriter, r *http.Request) {
+		envID := strings.TrimPrefix(r.URL.Path, "/v1/environments/")
+		if envID == "" || strings.Contains(envID, "/") {
+			handlers.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Endpoint not found")
+			return
+		}
+		if r.Method != http.MethodGet {
+			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+			return
+		}
+		authMiddleware(middleware.RequirePermission(auth.PermEnvRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			envH.GetEnvironment(w, r, envID)
+		}))).ServeHTTP(w, r)
+	})
+
+	// Workloads
+	mux.HandleFunc("/v1/workloads", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			authMiddleware(middleware.RequirePermission(auth.PermWorkloadWrite)(http.HandlerFunc(workloadH.CreateWorkload))).ServeHTTP(w, r)
+		case http.MethodGet:
+			authMiddleware(middleware.RequirePermission(auth.PermWorkloadRead)(http.HandlerFunc(workloadH.ListWorkloads))).ServeHTTP(w, r)
+		default:
+			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+		}
+	})
+
+	mux.HandleFunc("/v1/workloads/", func(w http.ResponseWriter, r *http.Request) {
+		workloadID := strings.TrimPrefix(r.URL.Path, "/v1/workloads/")
+		if workloadID == "" || strings.Contains(workloadID, "/") {
+			handlers.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Endpoint not found")
+			return
+		}
+		if r.Method != http.MethodGet {
+			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+			return
+		}
+		authMiddleware(middleware.RequirePermission(auth.PermWorkloadRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			workloadH.GetWorkload(w, r, workloadID)
+		}))).ServeHTTP(w, r)
+	})
+
+	// Policies
+	mux.HandleFunc("/v1/policies", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			authMiddleware(middleware.RequirePermission(auth.PermPolicyWrite)(http.HandlerFunc(policyH.CreatePolicy))).ServeHTTP(w, r)
+		case http.MethodGet:
+			authMiddleware(middleware.RequirePermission(auth.PermPolicyRead)(http.HandlerFunc(policyH.ListPolicies))).ServeHTTP(w, r)
+		default:
+			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+		}
+	})
+
+	mux.HandleFunc("/v1/policies/", func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, "/v1/policies/")
+		parts := strings.Split(path, "/")
+		policyID := parts[0]
+
+		if len(parts) == 1 {
+			if r.Method != http.MethodGet {
+				handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+				return
+			}
+			authMiddleware(middleware.RequirePermission(auth.PermPolicyRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				policyH.GetPolicy(w, r, policyID)
+			}))).ServeHTTP(w, r)
+			return
+		}
+
+		action := parts[1]
+		switch action {
+		case "validate":
+			if r.Method != http.MethodPost {
+				handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Only POST allowed")
+				return
+			}
+			authMiddleware(middleware.RequirePermission(auth.PermPolicyRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				policyH.ValidatePolicy(w, r, policyID)
+			}))).ServeHTTP(w, r)
+		case "simulate":
+			if r.Method != http.MethodPost {
+				handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Only POST allowed")
+				return
+			}
+			authMiddleware(middleware.RequirePermission(auth.PermPolicyRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				policyH.SimulatePolicy(w, r, policyID)
+			}))).ServeHTTP(w, r)
+		case "deployments":
+			if r.Method != http.MethodPost {
+				handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Only POST allowed")
+				return
+			}
+			authMiddleware(middleware.RequirePermission(auth.PermPolicyDeploy)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				policyH.DeployPolicy(w, r, policyID)
+			}))).ServeHTTP(w, r)
+		case "rollback":
+			if r.Method != http.MethodPost {
+				handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Only POST allowed")
+				return
+			}
+			authMiddleware(middleware.RequirePermission(auth.PermPolicyDeploy)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				policyH.RollbackPolicy(w, r, policyID)
+			}))).ServeHTTP(w, r)
+		default:
+			handlers.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Endpoint action not found")
+		}
+	})
+
+	// Security Telemetry Events
+	mux.HandleFunc("/v1/security/events", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var ev models.SecurityEvent
+				if err := handlers.ReadJSON(r, &ev); err != nil {
+					handlers.WriteError(w, r, http.StatusBadRequest, "INVALID_BODY", "Invalid security event")
+					return
+				}
+				claims := middleware.GetClaims(r.Context())
+				ev.OrganizationID = claims.OrganizationID
+				_ = s.store.RecordSecurityEvent(r.Context(), &ev)
+				handlers.WriteJSON(w, http.StatusCreated, map[string]string{"status": "recorded"})
+			})).ServeHTTP(w, r)
+		case http.MethodGet:
+			authMiddleware(middleware.RequirePermission(auth.PermAuditRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				claims := middleware.GetClaims(r.Context())
+				envID := r.URL.Query().Get("environment_id")
+				events, err := s.store.ListSecurityEvents(r.Context(), claims.OrganizationID, envID, 50)
+				if err != nil {
+					handlers.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to retrieve security events")
+					return
+				}
+				handlers.WriteJSON(w, http.StatusOK, events)
+			}))).ServeHTTP(w, r)
+		default:
+			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+		}
+	})
+
+	// Audit Events
+	mux.HandleFunc("/v1/audit-events", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+			return
+		}
+		authMiddleware(middleware.RequirePermission(auth.PermAuditRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			claims := middleware.GetClaims(r.Context())
+			orgID := claims.OrganizationID
+			if claims.IsPlatformAdmin {
+				orgID = r.URL.Query().Get("organization_id")
+			}
+			events, err := s.store.ListAuditEvents(r.Context(), orgID, 50)
+			if err != nil {
+				handlers.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to retrieve audit events")
+				return
+			}
+			handlers.WriteJSON(w, http.StatusOK, events)
+		}))).ServeHTTP(w, r)
+	})
+}
+
+// Handler returns the underlying http.Handler (useful for httptest testing).
+func (s *Server) Handler() http.Handler {
+	return s.httpServer.Handler
+}
+
+// Start begins listening on the configured network address.
+func (s *Server) Start() error {
+	s.logger.Info("Starting SecureMesh Control Plane Server",
+		"addr", s.httpServer.Addr,
+		"env", s.cfg.Environment,
+	)
+	if err := s.httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		return fmt.Errorf("HTTP server ListenAndServe: %w", err)
+	}
+	return nil
+}
+
+// Shutdown gracefully shuts down the server.
+func (s *Server) Shutdown(ctx context.Context) error {
+	s.logger.Info("Shutting down SecureMesh Control Plane Server gracefully...")
+	return s.httpServer.Shutdown(ctx)
+}

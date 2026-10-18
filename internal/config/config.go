@@ -1,0 +1,192 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Config represents the complete runtime configuration for SecureMesh Control Plane.
+type Config struct {
+	Environment string          `json:"environment"`
+	Server      ServerConfig    `json:"server"`
+	Database    DatabaseConfig  `json:"database"`
+	Security    SecurityConfig  `json:"security"`
+	Telemetry   TelemetryConfig `json:"telemetry"`
+}
+
+// ServerConfig defines HTTP server listening parameters and strict protection limits.
+type ServerConfig struct {
+	Host           string        `json:"host"`
+	Port           int           `json:"port"`
+	ReadTimeout    time.Duration `json:"read_timeout"`
+	WriteTimeout   time.Duration `json:"write_timeout"`
+	IdleTimeout    time.Duration `json:"idle_timeout"`
+	MaxHeaderBytes int           `json:"max_header_bytes"`
+	MaxBodyBytes   int64         `json:"max_body_bytes"`
+}
+
+// DatabaseConfig holds PostgreSQL connection pooling and credential parameters.
+type DatabaseConfig struct {
+	Host            string        `json:"host"`
+	Port            int           `json:"port"`
+	User            string        `json:"user"`
+	Password        string        `json:"-"` // Never serialized in logs or JSON
+	DBName          string        `json:"dbname"`
+	SSLMode         string        `json:"sslmode"`
+	MaxOpenConns    int           `json:"max_open_conns"`
+	MaxIdleConns    int           `json:"max_idle_conns"`
+	ConnMaxLifetime time.Duration `json:"conn_max_lifetime"`
+}
+
+// SecurityConfig holds cryptographic keys and tenant isolation parameters.
+type SecurityConfig struct {
+	JWTSecret            string        `json:"-"` // Never serialized
+	TokenIssuer          string        `json:"token_issuer"`
+	MaxPolicyStaleness   time.Duration `json:"max_policy_staleness"`
+	AuditTamperDetection bool          `json:"audit_tamper_detection"`
+}
+
+// TelemetryConfig defines structured logging and OpenTelemetry collection.
+type TelemetryConfig struct {
+	LogLevel     string `json:"log_level"`
+	OTelExporter string `json:"otel_exporter"`
+}
+
+// DefaultConfig returns safe baseline configuration values.
+func DefaultConfig() *Config {
+	return &Config{
+		Environment: "development",
+		Server: ServerConfig{
+			Host:           "0.0.0.0",
+			Port:           8080,
+			ReadTimeout:    10 * time.Second,
+			WriteTimeout:   10 * time.Second,
+			IdleTimeout:    60 * time.Second,
+			MaxHeaderBytes: 16 * 1024,      // 16KB
+			MaxBodyBytes:   10 * 1024 * 1024, // 10MB
+		},
+		Database: DatabaseConfig{
+			Host:            "localhost",
+			Port:            5432,
+			User:            "postgres",
+			Password:        "",
+			DBName:          "securemesh",
+			SSLMode:         "disable",
+			MaxOpenConns:    25,
+			MaxIdleConns:    10,
+			ConnMaxLifetime: 5 * time.Minute,
+		},
+		Security: SecurityConfig{
+			JWTSecret:            "insecure-dev-secret-change-in-production-32chars",
+			TokenIssuer:          "securemesh-controlplane",
+			MaxPolicyStaleness:   24 * time.Hour,
+			AuditTamperDetection: true,
+		},
+		Telemetry: TelemetryConfig{
+			LogLevel:     "info",
+			OTelExporter: "stdout",
+		},
+	}
+}
+
+// LoadFromEnv loads configuration from defaults and overrides via environment variables.
+func LoadFromEnv() (*Config, error) {
+	cfg := DefaultConfig()
+
+	if env := os.Getenv("SECUREMESH_ENV"); env != "" {
+		cfg.Environment = strings.ToLower(env)
+	}
+
+	if host := os.Getenv("SECUREMESH_SERVER_HOST"); host != "" {
+		cfg.Server.Host = host
+	}
+	if portStr := os.Getenv("SECUREMESH_SERVER_PORT"); portStr != "" {
+		if p, err := strconv.Atoi(portStr); err == nil {
+			cfg.Server.Port = p
+		}
+	}
+
+	if dbHost := os.Getenv("SECUREMESH_DB_HOST"); dbHost != "" {
+		cfg.Database.Host = dbHost
+	}
+	if dbPortStr := os.Getenv("SECUREMESH_DB_PORT"); dbPortStr != "" {
+		if p, err := strconv.Atoi(dbPortStr); err == nil {
+			cfg.Database.Port = p
+		}
+	}
+	if dbUser := os.Getenv("SECUREMESH_DB_USER"); dbUser != "" {
+		cfg.Database.User = dbUser
+	}
+	if dbPass := os.Getenv("SECUREMESH_DB_PASSWORD"); dbPass != "" {
+		cfg.Database.Password = dbPass
+	}
+	if dbName := os.Getenv("SECUREMESH_DB_NAME"); dbName != "" {
+		cfg.Database.DBName = dbName
+	}
+	if sslMode := os.Getenv("SECUREMESH_DB_SSLMODE"); sslMode != "" {
+		cfg.Database.SSLMode = sslMode
+	}
+
+	if jwtSecret := os.Getenv("SECUREMESH_JWT_SECRET"); jwtSecret != "" {
+		cfg.Security.JWTSecret = jwtSecret
+	}
+
+	if logLevel := os.Getenv("SECUREMESH_LOG_LEVEL"); logLevel != "" {
+		cfg.Telemetry.LogLevel = strings.ToLower(logLevel)
+	}
+
+	if err := cfg.Validate(); err != nil {
+		return nil, fmt.Errorf("configuration validation failed: %w", err)
+	}
+
+	return cfg, nil
+}
+
+// Validate verifies that required fields are present and safe.
+func (c *Config) Validate() error {
+	if c.Server.Port <= 0 || c.Server.Port > 65535 {
+		return errors.New("server port must be between 1 and 65535")
+	}
+
+	if c.Server.MaxBodyBytes <= 0 {
+		return errors.New("max body bytes must be greater than 0")
+	}
+
+	if c.Environment == "production" {
+		if len(c.Security.JWTSecret) < 32 {
+			return errors.New("in production, SECUREMESH_JWT_SECRET must be at least 32 characters long")
+		}
+		if c.Security.JWTSecret == "insecure-dev-secret-change-in-production-32chars" {
+			return errors.New("default insecure development JWT secret cannot be used in production")
+		}
+		if c.Database.SSLMode == "disable" {
+			return errors.New("database SSLMode cannot be 'disable' in production")
+		}
+	}
+
+	validLogLevels := map[string]bool{"debug": true, "info": true, "warn": true, "error": true}
+	if !validLogLevels[c.Telemetry.LogLevel] {
+		return fmt.Errorf("invalid log level: %s (must be debug, info, warn, or error)", c.Telemetry.LogLevel)
+	}
+
+	return nil
+}
+
+// String returns a safe, redacted representation of configuration.
+func (c *Config) String() string {
+	return fmt.Sprintf("Config[Env=%s Server=%s:%d DB=%s@%s:%d/%s SSL=%s LogLevel=%s]",
+		c.Environment,
+		c.Server.Host,
+		c.Server.Port,
+		c.Database.User,
+		c.Database.Host,
+		c.Database.Port,
+		c.Database.DBName,
+		c.Database.SSLMode,
+		c.Telemetry.LogLevel,
+	)
+}

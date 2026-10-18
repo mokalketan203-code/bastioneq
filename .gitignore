@@ -1,0 +1,33 @@
+# Binaries
+bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test artifacts & coverage
+*.out
+coverage.txt
+
+# Node / Frontend
+web/node_modules/
+web/dist/
+
+# Logs & temp files
+*.log
+*.tmp
+.env
+.env.*
+!.env.example
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+
+# IDE
+.idea/
+.vscode/
+*.swp

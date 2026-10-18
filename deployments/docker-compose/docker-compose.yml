@@ -1,0 +1,58 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: securemesh-postgres
+    environment:
+      POSTGRES_DB: securemesh
+      POSTGRES_USER: securemesh_admin
+      POSTGRES_PASSWORD: local_dev_secret_password_do_not_use_in_prod
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../../migrations/000001_initial_schema.up.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U securemesh_admin -d securemesh"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  controlplane:
+    build:
+      context: ../..
+      dockerfile: deployments/docker-compose/Dockerfile.controlplane
+    container_name: securemesh-controlplane
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SECUREMESH_ENV: development
+      SECUREMESH_SERVER_PORT: 8080
+      SECUREMESH_DB_HOST: postgres
+      SECUREMESH_DB_PORT: 5432
+      SECUREMESH_DB_USER: securemesh_admin
+      SECUREMESH_DB_PASSWORD: local_dev_secret_password_do_not_use_in_prod
+      SECUREMESH_DB_NAME: securemesh
+      SECUREMESH_DB_SSLMODE: disable
+      SECUREMESH_JWT_SECRET: dev-secret-minimum-32-characters-for-securemesh-local-tests
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  envoy-sidecar:
+    image: envoyproxy/envoy:v1.31-latest
+    container_name: securemesh-envoy-sidecar
+    ports:
+      - "10000:10000"
+      - "9901:9901" # Envoy Admin Interface
+    volumes:
+      - ./envoy-bootstrap.yaml:/etc/envoy/envoy.yaml:ro
+
+volumes:
+  postgres_data:

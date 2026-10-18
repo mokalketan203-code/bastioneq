@@ -1,0 +1,612 @@
+openapi: 3.1.0
+info:
+  title: SecureMesh Management API
+  version: 1.0.0
+  description: >
+    Production-grade REST API for SecureMesh: Unified Microservice Communication
+    & Workload Protection Platform. Handles tenant administration, workload inventory,
+    SPIFFE identity integration, declarative zero-trust policies, and security auditing.
+servers:
+  - url: https://api.securemesh.internal/v1
+    description: Production Control Plane
+  - url: http://localhost:8080/v1
+    description: Local Development Control Plane
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Tenant-scoped or Platform Admin JWT token.
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Machine-to-machine automation client key.
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required:
+        - error_code
+        - message
+        - correlation_id
+      properties:
+        error_code:
+          type: string
+          example: "UNAUTHORIZED"
+        message:
+          type: string
+          example: "The provided credentials are invalid or expired."
+        correlation_id:
+          type: string
+          format: uuid
+          example: "e6f47701-d72e-4b2a-bf33-2a6d7f9f30b2"
+        details:
+          type: array
+          items:
+            type: string
+
+    Organization:
+      type: object
+      required:
+        - id
+        - name
+        - slug
+        - plan
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: "Acme Payments Inc."
+        slug:
+          type: string
+          example: "acme-payments"
+        plan:
+          type: string
+          enum: [starter, business, enterprise]
+          example: "business"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    Environment:
+      type: object
+      required:
+        - id
+        - organization_id
+        - name
+        - trust_domain
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: "production-aws"
+        trust_domain:
+          type: string
+          example: "prod.acme.securemesh"
+        description:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    Workload:
+      type: object
+      required:
+        - id
+        - organization_id
+        - environment_id
+        - name
+        - spiffe_id
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        environment_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: "order-service"
+        spiffe_id:
+          type: string
+          example: "spiffe://prod.acme.securemesh/ns/prod/sa/order-service"
+        status:
+          type: string
+          enum: [active, pending_attestation, degraded, offline]
+        last_heartbeat:
+          type: string
+          format: date-time
+        active_config_version:
+          type: string
+          example: "v1.4.2"
+
+    PolicyRule:
+      type: object
+      required:
+        - source_spiffe_id
+        - destination_spiffe_id
+        - action
+      properties:
+        source_spiffe_id:
+          type: string
+          example: "spiffe://prod.acme.securemesh/ns/prod/sa/order-service"
+        destination_spiffe_id:
+          type: string
+          example: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service"
+        protocol:
+          type: string
+          enum: [http, grpc, tcp]
+          default: http
+        methods:
+          type: array
+          items:
+            type: string
+          example: ["POST", "GET"]
+        paths:
+          type: array
+          items:
+            type: string
+          example: ["/v1/charges", "/v1/refunds"]
+        ports:
+          type: array
+          items:
+            type: integer
+          example: [8443]
+        action:
+          type: string
+          enum: [ALLOW, DENY]
+          default: ALLOW
+
+    Policy:
+      type: object
+      required:
+        - id
+        - organization_id
+        - environment_id
+        - name
+        - status
+        - rules
+      properties:
+        id:
+          type: string
+          format: uuid
+        organization_id:
+          type: string
+          format: uuid
+        environment_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: "orders-to-payments-policy"
+        description:
+          type: string
+        status:
+          type: string
+          enum: [draft, validated, deployed, rolled_back]
+        current_version:
+          type: integer
+          example: 3
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicyRule'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    SecurityEvent:
+      type: object
+      required:
+        - id
+        - timestamp
+        - environment_id
+        - source_identity
+        - destination_identity
+        - decision
+        - severity
+      properties:
+        id:
+          type: string
+          format: uuid
+        timestamp:
+          type: string
+          format: date-time
+        environment_id:
+          type: string
+          format: uuid
+        source_identity:
+          type: string
+        destination_identity:
+          type: string
+        protocol:
+          type: string
+        method:
+          type: string
+        path:
+          type: string
+        decision:
+          type: string
+          enum: [PERMITTED, DENIED_UNAUTHORIZED, DENIED_EXPIRED_CERT, RATE_LIMITED]
+        severity:
+          type: string
+          enum: [INFO, WARNING, CRITICAL]
+        policy_id:
+          type: string
+          format: uuid
+        policy_version:
+          type: integer
+
+    AuditEvent:
+      type: object
+      required:
+        - id
+        - timestamp
+        - actor_id
+        - action
+        - resource_type
+        - resource_id
+      properties:
+        id:
+          type: string
+          format: uuid
+        timestamp:
+          type: string
+          format: date-time
+        actor_id:
+          type: string
+        actor_role:
+          type: string
+        organization_id:
+          type: string
+          format: uuid
+        action:
+          type: string
+          example: "POLICY_DEPLOY"
+        resource_type:
+          type: string
+          example: "policy"
+        resource_id:
+          type: string
+        ip_address:
+          type: string
+        payload_hash:
+          type: string
+
+security:
+  - BearerAuth: []
+
+paths:
+  /healthz:
+    get:
+      summary: Liveness probe
+      security: []
+      responses:
+        '200':
+          description: Control plane process is healthy.
+  /readyz:
+    get:
+      summary: Readiness probe
+      security: []
+      responses:
+        '200':
+          description: Control plane dependencies (PostgreSQL, KMS) are healthy.
+        '503':
+          description: Service unavailable / database disconnected.
+
+  /organizations:
+    post:
+      summary: Register a new organization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, slug]
+              properties:
+                name:
+                  type: string
+                slug:
+                  type: string
+                plan:
+                  type: string
+                  enum: [starter, business, enterprise]
+      responses:
+        '201':
+          description: Organization created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+    get:
+      summary: List organizations for current user
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Organization'
+
+  /environments:
+    post:
+      summary: Create an environment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [organization_id, name, trust_domain]
+              properties:
+                organization_id:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+                trust_domain:
+                  type: string
+                description:
+                  type: string
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Environment'
+    get:
+      summary: List environments
+      parameters:
+        - name: organization_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Environment'
+
+  /workloads:
+    post:
+      summary: Register workload metadata
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [environment_id, name, spiffe_id]
+              properties:
+                environment_id:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+                spiffe_id:
+                  type: string
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workload'
+    get:
+      summary: List workloads
+      parameters:
+        - name: environment_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Workload'
+
+  /policies:
+    post:
+      summary: Create a policy draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [environment_id, name, rules]
+              properties:
+                environment_id:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+                description:
+                  type: string
+                rules:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/PolicyRule'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Policy'
+    get:
+      summary: List policies
+      parameters:
+        - name: environment_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Policy'
+
+  /policies/{policyID}/validate:
+    post:
+      summary: Validate policy syntax, semantics, and conflicts
+      parameters:
+        - name: policyID
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Validation results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valid:
+                    type: boolean
+                  conflicts:
+                    type: array
+                    items:
+                      type: string
+                  warnings:
+                    type: array
+                    items:
+                      type: string
+
+  /policies/{policyID}/deployments:
+    post:
+      summary: Deploy validated policy version to customer connectors
+      parameters:
+        - name: policyID
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '202':
+          description: Deployment accepted and queued
+    get:
+      summary: List deployments for a policy
+      parameters:
+        - name: policyID
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: List of policy deployments
+
+  /policies/{policyID}/rollback:
+    post:
+      summary: Roll back policy to previous approved version
+      parameters:
+        - name: policyID
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                target_version:
+                  type: integer
+      responses:
+        '200':
+          description: Policy rolled back successfully
+
+  /security/events:
+    get:
+      summary: Query security decision events
+      parameters:
+        - name: environment_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: decision
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PERMITTED, DENIED_UNAUTHORIZED, DENIED_EXPIRED_CERT, RATE_LIMITED]
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 50
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SecurityEvent'
+
+  /audit-events:
+    get:
+      summary: Query append-only administrative audit log
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditEvent'

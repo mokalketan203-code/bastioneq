@@ -1,0 +1,66 @@
+name: SecureMesh Production CI
+
+on:
+  push:
+    branches: [main, release-*]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  backend-lint-and-test:
+    name: Go Lint, Security Scan & Test Suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          check-latest: true
+          cache: true
+
+      - name: Verify Go Module Integrity
+        run: |
+          go mod verify
+          git diff --exit-code go.mod go.sum
+
+      - name: Run Gofmt Formatting Check
+        run: |
+          test -z "$(gofmt -l .)" || (echo "Code formatting violations found:" && gofmt -d . && exit 1)
+
+      - name: Run Go Vet
+        run: go vet ./...
+
+      - name: Run Unit & Integration Tests (with Race Detector & Coverage)
+        run: |
+          go test -race -v -coverprofile=coverage.txt -covermode=atomic ./...
+
+      - name: Security Vulnerability Scan (govulncheck)
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
+  openapi-contract-check:
+    name: Validate OpenAPI Specification Contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate OpenAPI 3.1 Syntax
+        uses: char0n/swagger-editor-validate@v1
+        with:
+          definition-file: api/openapi.yaml
+
+  docker-build-verification:
+    name: Verify Multi-Stage Container Builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build SecureMesh Control Plane Docker Image
+        run: |
+          docker build -t securemesh-controlplane:test -f deployments/docker-compose/Dockerfile.controlplane .
