@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react';
 import { 
   Shield, Server, Lock, FileText, AlertTriangle, 
-  CheckCircle, Play, Building, Activity, RefreshCw 
+  CheckCircle, Play, Building, Activity, RefreshCw, X, PlusCircle 
 } from 'lucide-react';
 import { api, setSessionToken } from './api';
-import { Organization, Environment, Workload, Policy, SecurityEvent, AuditEvent, SimulationResult } from './types';
+import { Organization, Environment, Workload, Policy, SecurityEvent, AuditEvent, SimulationResult, PolicyRule } from './types';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<'overview' | 'workloads' | 'policies' | 'simulator' | 'security' | 'audit' | 'licensing'>('overview');
@@ -16,61 +16,91 @@ export function App() {
   const [securityEvents, setSecurityEvents] = useState<SecurityEvent[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Modals state
+  const [isWorkloadModalOpen, setIsWorkloadModalOpen] = useState(false);
+  const [isPolicyModalOpen, setIsPolicyModalOpen] = useState(false);
+
+  // New Workload Form State
+  const [workloadName, setWorkloadName] = useState('inventory-service');
+  const [workloadNamespace, setWorkloadNamespace] = useState('prod');
+  const [workloadSubpath, setWorkloadSubpath] = useState('');
+  const [workloadError, setWorkloadError] = useState<string | null>(null);
+
+  // New Policy Form State
+  const [policyName, setPolicyName] = useState('service-to-service-policy');
+  const [policyDesc, setPolicyDesc] = useState('Authorization rules for microservice communication');
+  const [ruleSource, setRuleSource] = useState('');
+  const [ruleDest, setRuleDest] = useState('');
+  const [ruleProtocol, setRuleProtocol] = useState<'http' | 'grpc' | 'tcp'>('http');
+  const [ruleMethods, setRuleMethods] = useState<string[]>(['POST', 'GET']);
+  const [rulePaths, setRulePaths] = useState('/v1/items, /v1/status');
+  const [ruleAction, setRuleAction] = useState<'ALLOW' | 'DENY'>('ALLOW');
+  const [policyError, setPolicyError] = useState<string | null>(null);
 
   // Simulation Form State
+  const [selectedPolicyId, setSelectedPolicyId] = useState<string>('');
   const [simSource, setSimSource] = useState('spiffe://prod.acme.securemesh/ns/prod/sa/order-service');
   const [simDest, setSimDest] = useState('spiffe://prod.acme.securemesh/ns/prod/sa/payment-service');
   const [simMethod, setSimMethod] = useState('POST');
   const [simPath, setSimPath] = useState('/v1/charges');
   const [simResult, setSimResult] = useState<SimulationResult | null>(null);
 
-  // Initial Bootstrap & Auth
+  // Initialize and load default state
   useEffect(() => {
-    async function init() {
-      try {
-        // Check Health
-        const ready = await api.checkReady().catch(() => ({ status: 'unavailable', database: 'disconnected' }));
-        setHealthStatus(ready.status === 'ready' ? 'System Operational' : 'Degraded');
-
-        // Authenticate as default admin
-        const token = await api.authenticate('admin-demo', 'org-acme-1', 'org_admin', true);
-        setSessionToken(token);
-
-        // Fetch Orgs
-        let orgs = await api.listOrganizations().catch(() => []);
-        if (orgs.length === 0) {
-          // Create default bootstrap org if empty
-          const created = await api.createOrganization({
-            name: 'Acme Payments Corp',
-            slug: 'acme-payments',
-            plan: 'business',
-          });
-          orgs = [created];
-        }
-        const selectedOrg = orgs[0];
-        setCurrentOrg(selectedOrg);
-
-        // Fetch Envs
-        let envs = await api.listEnvironments(selectedOrg.id).catch(() => []);
-        if (envs.length === 0) {
-          const createdEnv = await api.createEnvironment({
-            organization_id: selectedOrg.id,
-            name: 'production-aws',
-            trust_domain: 'prod.acme.securemesh',
-            description: 'Main production hybrid cloud environment',
-          });
-          envs = [createdEnv];
-        }
-        const selectedEnv = envs[0];
-        setCurrentEnv(selectedEnv);
-
-        await refreshData(selectedEnv.id);
-      } catch (err: any) {
-        setErrorMsg(err.message);
-      }
-    }
-    init();
+    initApp();
   }, []);
+
+  async function initApp() {
+    try {
+      setErrorMsg(null);
+      // Check Readiness & Health
+      const ready = await api.checkReady().catch(() => ({ status: 'unavailable', database: 'disconnected' }));
+      setHealthStatus(ready.status === 'ready' ? 'System Operational' : 'Degraded');
+
+      // Authenticate as platform admin
+      const token = await api.authenticate('admin-demo', 'org-acme-1', 'org_admin', true);
+      setSessionToken(token);
+
+      // Fetch Orgs
+      let orgs = await api.listOrganizations().catch(() => []);
+      if (orgs.length === 0) {
+        const created = await api.createOrganization({
+          name: 'Acme Payments Corp',
+          slug: 'acme-payments',
+          plan: 'business',
+        });
+        orgs = [created];
+      }
+      const selectedOrg = orgs[0];
+      setCurrentOrg(selectedOrg);
+
+      // Update token with actual org id if different
+      if (selectedOrg.id !== 'org-acme-1') {
+        const freshToken = await api.authenticate('admin-demo', selectedOrg.id, 'org_admin', true);
+        setSessionToken(freshToken);
+      }
+
+      // Fetch Environments
+      let envs = await api.listEnvironments(selectedOrg.id).catch(() => []);
+      if (envs.length === 0) {
+        const createdEnv = await api.createEnvironment({
+          organization_id: selectedOrg.id,
+          name: 'production-aws',
+          trust_domain: 'prod.acme.securemesh',
+          description: 'Primary production hybrid cloud environment',
+        });
+        envs = [createdEnv];
+      }
+      const selectedEnv = envs[0];
+      setCurrentEnv(selectedEnv);
+
+      await refreshData(selectedEnv.id);
+    } catch (err: any) {
+      setErrorMsg(`Connection error: ${err.message}. Please verify the SecureMesh control plane is running.`);
+    }
+  }
 
   async function refreshData(envId: string) {
     try {
@@ -84,91 +114,188 @@ export function App() {
       setPolicies(pList);
       setSecurityEvents(sEvents);
       setAuditEvents(aEvents);
+
+      if (pList.length > 0 && !selectedPolicyId) {
+        setSelectedPolicyId(pList[0].id);
+        if (pList[0].rules.length > 0) {
+          setSimSource(pList[0].rules[0].source_spiffe_id);
+          setSimDest(pList[0].rules[0].destination_spiffe_id);
+          if (pList[0].rules[0].methods && pList[0].rules[0].methods.length > 0) {
+            setSimMethod(pList[0].rules[0].methods[0]);
+          }
+          if (pList[0].rules[0].paths && pList[0].rules[0].paths.length > 0) {
+            setSimPath(pList[0].rules[0].paths[0]);
+          }
+        }
+      }
+
+      // Pre-populate policy source/dest defaults if empty
+      if (wList.length >= 2) {
+        if (!ruleSource) setRuleSource(wList[0].spiffe_id);
+        if (!ruleDest) setRuleDest(wList[1].spiffe_id);
+      } else if (wList.length === 1 && !ruleSource) {
+        setRuleSource(wList[0].spiffe_id);
+      }
     } catch (e: any) {
       setErrorMsg(e.message);
     }
   }
 
-  async function handleCreateDefaultWorkload() {
-    if (!currentEnv) return;
-    try {
-      const name = prompt('Enter workload name (e.g. payment-service):', 'payment-service');
-      if (!name) return;
-      const spiffeId = `spiffe://${currentEnv.trust_domain}/ns/prod/sa/${name}`;
-      await api.createWorkload({
-        environment_id: currentEnv.id,
-        name,
-        spiffe_id: spiffeId,
-      });
-      await refreshData(currentEnv.id);
-    } catch (e: any) {
-      alert(`Registration failed: ${e.message}`);
-    }
-  }
-
-  async function handleCreateDefaultPolicy() {
-    if (!currentEnv) return;
-    try {
-      await api.createPolicy({
-        environment_id: currentEnv.id,
-        name: 'orders-to-payments',
-        description: 'Allow orders to process payments via mTLS',
-        rules: [
-          {
-            source_spiffe_id: `spiffe://${currentEnv.trust_domain}/ns/prod/sa/order-service`,
-            destination_spiffe_id: `spiffe://${currentEnv.trust_domain}/ns/prod/sa/payment-service`,
-            protocol: 'http',
-            methods: ['POST', 'GET'],
-            paths: ['/v1/charges', '/v1/refunds'],
-            action: 'ALLOW',
-          },
-        ],
-      });
-      await refreshData(currentEnv.id);
-    } catch (e: any) {
-      alert(`Policy creation failed: ${e.message}`);
-    }
-  }
-
-  async function handleRunSimulation() {
-    if (policies.length === 0) {
-      alert('Please create at least one policy before running simulation.');
+  // Workload Registration Submit Handler
+  async function handleRegisterWorkloadSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!currentEnv) {
+      setWorkloadError('No active environment selected.');
       return;
     }
+
+    const cleanName = workloadName.trim().replace(/\s+/g, '-');
+    const cleanNs = workloadNamespace.trim().replace(/\s+/g, '-');
+    if (!cleanName || !cleanNs) {
+      setWorkloadError('Workload name and namespace are required.');
+      return;
+    }
+
+    let spiffeId = `spiffe://${currentEnv.trust_domain}/ns/${cleanNs}/sa/${cleanName}`;
+    if (workloadSubpath.trim()) {
+      const cleanSub = workloadSubpath.trim().replace(/^\/+/, '').replace(/\s+/g, '-');
+      spiffeId += `/${cleanSub}`;
+    }
+
     try {
-      const targetPolicy = policies[0];
+      setWorkloadError(null);
+      await api.createWorkload({
+        environment_id: currentEnv.id,
+        name: cleanName,
+        spiffe_id: spiffeId,
+      });
+
+      setSuccessMsg(`Workload '${cleanName}' registered successfully with SPIFFE ID: ${spiffeId}`);
+      setIsWorkloadModalOpen(false);
+      setWorkloadName('');
+      setWorkloadSubpath('');
+      await refreshData(currentEnv.id);
+      setTimeout(() => setSuccessMsg(null), 4000);
+    } catch (err: any) {
+      setWorkloadError(err.message || 'Failed to register workload.');
+    }
+  }
+
+  // Policy Creation Submit Handler
+  async function handleCreatePolicySubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!currentEnv) {
+      setPolicyError('No active environment selected.');
+      return;
+    }
+
+    const cleanPolicyName = policyName.trim();
+    if (!cleanPolicyName) {
+      setPolicyError('Policy name is required.');
+      return;
+    }
+
+    const src = ruleSource.trim();
+    const dst = ruleDest.trim();
+    if (!src || !dst) {
+      setPolicyError('Source and Destination SPIFFE identities are required.');
+      return;
+    }
+
+    // Parse paths from comma-separated input
+    const parsedPaths = rulePaths
+      .split(',')
+      .map((p) => p.trim())
+      .filter((p) => p.length > 0)
+      .map((p) => (p.startsWith('/') || p === '*' ? p : `/${p}`));
+
+    if (parsedPaths.length === 0) {
+      parsedPaths.push('/*');
+    }
+
+    const rule: PolicyRule = {
+      source_spiffe_id: src,
+      destination_spiffe_id: dst,
+      protocol: ruleProtocol,
+      methods: ruleMethods.length > 0 ? ruleMethods : ['*'],
+      paths: parsedPaths,
+      action: ruleAction,
+    };
+
+    try {
+      setPolicyError(null);
+      const created = await api.createPolicy({
+        environment_id: currentEnv.id,
+        name: cleanPolicyName,
+        description: policyDesc.trim(),
+        rules: [rule],
+      });
+
+      setSuccessMsg(`Policy draft '${cleanPolicyName}' created successfully.`);
+      setIsPolicyModalOpen(false);
+      setSelectedPolicyId(created.id);
+      await refreshData(currentEnv.id);
+      setTimeout(() => setSuccessMsg(null), 4000);
+    } catch (err: any) {
+      setPolicyError(err.message || 'Failed to create policy draft.');
+    }
+  }
+
+  // Dry-Run Simulation Handler
+  async function handleRunSimulation() {
+    if (policies.length === 0) {
+      setErrorMsg('No policies currently exist. Please click "+ Create Policy Draft" to define an authorization policy first.');
+      return;
+    }
+
+    try {
+      const targetPolicy = policies.find((p) => p.id === selectedPolicyId) || policies[0];
       const res = await api.simulatePolicy(targetPolicy.id, {
-        source_spiffe_id: simSource,
-        destination_spiffe_id: simDest,
+        source_spiffe_id: simSource.trim(),
+        destination_spiffe_id: simDest.trim(),
         protocol: 'http',
         method: simMethod,
-        path: simPath,
+        path: simPath.trim(),
       });
       setSimResult(res);
     } catch (e: any) {
-      alert(`Simulation error: ${e.message}`);
+      setErrorMsg(`Simulation error: ${e.message}`);
     }
   }
 
+  // Deploy Policy to Envoy Sidecars
   async function handleDeployPolicy(policyId: string) {
     try {
       const res = await api.deployPolicy(policyId);
-      alert(`Policy deployed successfully! Envoy xDS Hash: ${res.config_hash.substring(0, 16)}...`);
+      setSuccessMsg(`Policy deployed successfully! Active Envoy xDS Hash: ${res.config_hash.substring(0, 16)}...`);
       if (currentEnv) refreshData(currentEnv.id);
+      setTimeout(() => setSuccessMsg(null), 5000);
     } catch (e: any) {
-      alert(`Deployment failed: ${e.message}`);
+      setErrorMsg(`Deployment failed: ${e.message}`);
+    }
+  }
+
+  // Rollback Policy to Previous Version
+  async function handleRollbackPolicy(policyId: string) {
+    try {
+      const res = await api.rollbackPolicy(policyId);
+      setSuccessMsg(`Policy successfully rolled back to Version ${res.rolled_back_to_version}!`);
+      if (currentEnv) refreshData(currentEnv.id);
+      setTimeout(() => setSuccessMsg(null), 5000);
+    } catch (e: any) {
+      setErrorMsg(`Rollback failed: ${e.message}`);
     }
   }
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#090d16', color: '#e2e8f0', fontFamily: 'Inter, sans-serif' }}>
-      {/* Sidebar */}
+      {/* Sidebar Navigation */}
       <aside style={{ width: '260px', backgroundColor: '#0f172a', borderRight: '1px solid #1e293b', display: 'flex', flexDirection: 'column' }}>
         <div style={{ padding: '20px', borderBottom: '1px solid #1e293b', display: 'flex', alignItems: 'center', gap: '10px' }}>
           <Shield style={{ color: '#38bdf8', width: '28px', height: '28px' }} />
           <div>
             <div style={{ fontWeight: 700, fontSize: '18px', color: '#f8fafc' }}>SecureMesh</div>
-            <div style={{ fontSize: '11px', color: '#94a3b8' }}>Zero-Trust Platform</div>
+            <div style={{ fontSize: '11px', color: '#94a3b8' }}>Zero-Trust Workload Platform</div>
           </div>
         </div>
 
@@ -216,26 +343,28 @@ export function App() {
             <div style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: healthStatus.includes('Operational') ? '#22c55e' : '#eab308' }} />
             <span style={{ color: '#cbd5e1' }}>{healthStatus}</span>
           </div>
-          <div>Env: {currentEnv?.name || 'Loading...'}</div>
+          <div>Env: {currentEnv?.name || 'Connecting...'}</div>
         </div>
       </aside>
 
       {/* Main Content Area */}
       <main style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-        {/* Header */}
+        {/* Header Bar */}
         <header style={{ height: '64px', borderBottom: '1px solid #1e293b', backgroundColor: '#0b1120', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 24px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
             <span style={{ fontSize: '14px', color: '#94a3b8' }}>Organization:</span>
-            <span style={{ fontWeight: 600, color: '#f1f5f9' }}>{currentOrg?.name} ({currentOrg?.plan?.toUpperCase()})</span>
+            <span style={{ fontWeight: 600, color: '#f1f5f9' }}>
+              {currentOrg ? `${currentOrg.name} (${currentOrg.plan.toUpperCase()})` : 'Connecting...'}
+            </span>
             <span style={{ fontSize: '14px', color: '#94a3b8', marginLeft: '16px' }}>Trust Domain:</span>
             <span style={{ fontFamily: 'monospace', backgroundColor: '#1e293b', padding: '3px 8px', borderRadius: '4px', fontSize: '12px', color: '#38bdf8' }}>
-              {currentEnv?.trust_domain}
+              {currentEnv?.trust_domain || 'prod.acme.securemesh'}
             </span>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <button
-              onClick={() => currentEnv && refreshData(currentEnv.id)}
+              onClick={() => initApp()}
               style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '6px', border: '1px solid #334155', backgroundColor: '#1e293b', color: '#e2e8f0', fontSize: '13px', cursor: 'pointer' }}
             >
               <RefreshCw style={{ width: '14px', height: '14px' }} />
@@ -249,9 +378,17 @@ export function App() {
 
         {/* Content Body */}
         <div style={{ padding: '24px', overflowY: 'auto', flex: 1 }}>
+          {/* Notifications */}
           {errorMsg && (
-            <div style={{ padding: '12px 16px', backgroundColor: '#450a0a', border: '1px solid #dc2626', borderRadius: '6px', color: '#fca5a5', marginBottom: '20px', fontSize: '14px' }}>
-              {errorMsg}
+            <div style={{ padding: '12px 16px', backgroundColor: '#450a0a', border: '1px solid #dc2626', borderRadius: '6px', color: '#fca5a5', marginBottom: '20px', fontSize: '14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>{errorMsg}</span>
+              <button onClick={() => setErrorMsg(null)} style={{ background: 'none', border: 'none', color: '#fca5a5', cursor: 'pointer' }}><X style={{ width: '16px', height: '16px' }} /></button>
+            </div>
+          )}
+          {successMsg && (
+            <div style={{ padding: '12px 16px', backgroundColor: '#064e3b', border: '1px solid #059669', borderRadius: '6px', color: '#a7f3d0', marginBottom: '20px', fontSize: '14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>{successMsg}</span>
+              <button onClick={() => setSuccessMsg(null)} style={{ background: 'none', border: 'none', color: '#a7f3d0', cursor: 'pointer' }}><X style={{ width: '16px', height: '16px' }} /></button>
             </div>
           )}
 
@@ -274,7 +411,7 @@ export function App() {
                 ))}
               </div>
 
-              {/* Zero-Trust Architecture Guarantee Card */}
+              {/* Zero-Trust Guarantee Card */}
               <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', padding: '20px', marginBottom: '24px' }}>
                 <h3 style={{ fontSize: '16px', fontWeight: 600, color: '#f8fafc', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <Shield style={{ color: '#22c55e', width: '20px', height: '20px' }} />
@@ -298,10 +435,14 @@ export function App() {
                   <p style={{ fontSize: '13px', color: '#94a3b8' }}>Cryptographic SPIFFE identities registered in trust domain {currentEnv?.trust_domain}</p>
                 </div>
                 <button
-                  onClick={handleCreateDefaultWorkload}
-                  style={{ backgroundColor: '#0284c7', color: '#fff', border: 'none', borderRadius: '6px', padding: '8px 16px', fontWeight: 600, cursor: 'pointer', fontSize: '14px' }}
+                  onClick={() => {
+                    setWorkloadError(null);
+                    setIsWorkloadModalOpen(true);
+                  }}
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#0284c7', color: '#fff', border: 'none', borderRadius: '6px', padding: '8px 16px', fontWeight: 600, cursor: 'pointer', fontSize: '14px' }}
                 >
-                  + Register Workload
+                  <PlusCircle style={{ width: '16px', height: '16px' }} />
+                  Register Workload
                 </button>
               </div>
 
@@ -351,16 +492,26 @@ export function App() {
                   <p style={{ fontSize: '13px', color: '#94a3b8' }}>Declarative communication authorization rules with Envoy xDS compilation</p>
                 </div>
                 <button
-                  onClick={handleCreateDefaultPolicy}
-                  style={{ backgroundColor: '#0284c7', color: '#fff', border: 'none', borderRadius: '6px', padding: '8px 16px', fontWeight: 600, cursor: 'pointer', fontSize: '14px' }}
+                  onClick={() => {
+                    setPolicyError(null);
+                    setIsPolicyModalOpen(true);
+                  }}
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#0284c7', color: '#fff', border: 'none', borderRadius: '6px', padding: '8px 16px', fontWeight: 600, cursor: 'pointer', fontSize: '14px' }}
                 >
-                  + Create Policy Draft
+                  <PlusCircle style={{ width: '16px', height: '16px' }} />
+                  Create Policy Draft
                 </button>
               </div>
 
               {policies.length === 0 ? (
                 <div style={{ padding: '40px', textAlign: 'center', backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', color: '#64748b' }}>
-                  No policies created. Click "+ Create Policy Draft" to define service-to-service communication rules.
+                  <p style={{ marginBottom: '12px', fontSize: '15px' }}>No policies created yet.</p>
+                  <button
+                    onClick={() => setIsPolicyModalOpen(true)}
+                    style={{ backgroundColor: '#0284c7', color: '#fff', border: 'none', borderRadius: '6px', padding: '8px 16px', fontWeight: 600, cursor: 'pointer', fontSize: '13px' }}
+                  >
+                    + Create Your First Policy
+                  </button>
                 </div>
               ) : (
                 policies.map((p) => (
@@ -380,7 +531,13 @@ export function App() {
                           onClick={() => handleDeployPolicy(p.id)}
                           style={{ backgroundColor: '#059669', color: '#fff', border: 'none', borderRadius: '4px', padding: '6px 12px', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
                         >
-                          Compile & Deploy
+                          Compile & Deploy (xDS)
+                        </button>
+                        <button
+                          onClick={() => handleRollbackPolicy(p.id)}
+                          style={{ backgroundColor: '#475569', color: '#fff', border: 'none', borderRadius: '4px', padding: '6px 12px', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
+                        >
+                          Rollback
                         </button>
                       </div>
                     </div>
@@ -409,6 +566,21 @@ export function App() {
                 Evaluate authorization decisions before deploying policies. Test against zero-trust default-deny invariants.
               </p>
 
+              {policies.length > 0 && (
+                <div style={{ marginBottom: '16px' }}>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Select Target Policy to Simulate Against:</label>
+                  <select
+                    value={selectedPolicyId}
+                    onChange={(e) => setSelectedPolicyId(e.target.value)}
+                    style={{ width: '100%', maxWidth: '400px', padding: '8px 12px', backgroundColor: '#0f172a', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
+                  >
+                    {policies.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name} (Version {p.current_version})</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', padding: '20px', marginBottom: '24px' }}>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
                   <div>
@@ -416,6 +588,7 @@ export function App() {
                     <input
                       value={simSource}
                       onChange={(e) => setSimSource(e.target.value)}
+                      placeholder="spiffe://domain/ns/prod/sa/order-service"
                       style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px', fontFamily: 'monospace' }}
                     />
                   </div>
@@ -424,6 +597,7 @@ export function App() {
                     <input
                       value={simDest}
                       onChange={(e) => setSimDest(e.target.value)}
+                      placeholder="spiffe://domain/ns/prod/sa/payment-service"
                       style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px', fontFamily: 'monospace' }}
                     />
                   </div>
@@ -441,6 +615,7 @@ export function App() {
                       <option value="GET">GET</option>
                       <option value="PUT">PUT</option>
                       <option value="DELETE">DELETE</option>
+                      <option value="PATCH">PATCH</option>
                     </select>
                   </div>
                   <div>
@@ -448,6 +623,7 @@ export function App() {
                     <input
                       value={simPath}
                       onChange={(e) => setSimPath(e.target.value)}
+                      placeholder="/v1/charges"
                       style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
                     />
                   </div>
@@ -572,7 +748,7 @@ export function App() {
             </div>
           )}
 
-          {/* TAB 7: LICENSING & QUOTAS */}
+          {/* TAB 7: LICENSING */}
           {activeTab === 'licensing' && (
             <div>
               <h1 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '8px' }}>Plans & Quotas Management</h1>
@@ -614,6 +790,275 @@ export function App() {
           )}
         </div>
       </main>
+
+      {/* MODAL 1: REGISTER WORKLOAD */}
+      {isWorkloadModalOpen && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0, 0, 0, 0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 }}>
+          <div style={{ backgroundColor: '#0f172a', border: '1px solid #334155', borderRadius: '8px', width: '100%', maxWidth: '520px', padding: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc' }}>Register New Workload</h2>
+              <button onClick={() => setIsWorkloadModalOpen(false)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>
+                <X style={{ width: '20px', height: '20px' }} />
+              </button>
+            </div>
+
+            {workloadError && (
+              <div style={{ padding: '8px 12px', backgroundColor: '#450a0a', border: '1px solid #dc2626', borderRadius: '4px', color: '#fca5a5', marginBottom: '16px', fontSize: '13px' }}>
+                {workloadError}
+              </div>
+            )}
+
+            <form onSubmit={handleRegisterWorkloadSubmit}>
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Service Name</label>
+                <input
+                  type="text"
+                  required
+                  value={workloadName}
+                  onChange={(e) => setWorkloadName(e.target.value)}
+                  placeholder="e.g. inventory-service"
+                  style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '14px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Namespace</label>
+                  <input
+                    type="text"
+                    required
+                    value={workloadNamespace}
+                    onChange={(e) => setWorkloadNamespace(e.target.value)}
+                    placeholder="e.g. prod"
+                    style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Subpath / Binary (Optional)</label>
+                  <input
+                    type="text"
+                    value={workloadSubpath}
+                    onChange={(e) => setWorkloadSubpath(e.target.value)}
+                    placeholder="e.g. app.exe (optional)"
+                    style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
+                  />
+                </div>
+              </div>
+
+              {/* Live Preview */}
+              <div style={{ backgroundColor: '#090d16', borderRadius: '4px', padding: '10px', marginBottom: '20px', border: '1px solid #1e293b' }}>
+                <div style={{ fontSize: '11px', color: '#64748b', marginBottom: '4px' }}>Verified SPIFFE ID Generated:</div>
+                <div style={{ fontSize: '12px', fontFamily: 'monospace', color: '#38bdf8', wordBreak: 'break-all' }}>
+                  spiffe://{currentEnv?.trust_domain || 'prod.acme.securemesh'}/ns/{workloadNamespace.trim().replace(/\s+/g, '-') || 'prod'}/sa/{workloadName.trim().replace(/\s+/g, '-') || 'service'}
+                  {workloadSubpath.trim() ? `/${workloadSubpath.trim().replace(/^\/+/, '').replace(/\s+/g, '-')}` : ''}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setIsWorkloadModalOpen(false)}
+                  style={{ padding: '8px 16px', backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '4px', color: '#cbd5e1', fontSize: '13px', cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  style={{ padding: '8px 16px', backgroundColor: '#0284c7', border: 'none', borderRadius: '4px', color: '#ffffff', fontWeight: 600, fontSize: '13px', cursor: 'pointer' }}
+                >
+                  Register Workload
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 2: CREATE POLICY DRAFT */}
+      {isPolicyModalOpen && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0, 0, 0, 0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 }}>
+          <div style={{ backgroundColor: '#0f172a', border: '1px solid #334155', borderRadius: '8px', width: '100%', maxWidth: '580px', padding: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc' }}>Create Zero-Trust Policy Draft</h2>
+              <button onClick={() => setIsPolicyModalOpen(false)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>
+                <X style={{ width: '20px', height: '20px' }} />
+              </button>
+            </div>
+
+            {policyError && (
+              <div style={{ padding: '8px 12px', backgroundColor: '#450a0a', border: '1px solid #dc2626', borderRadius: '4px', color: '#fca5a5', marginBottom: '16px', fontSize: '13px' }}>
+                {policyError}
+              </div>
+            )}
+
+            <form onSubmit={handleCreatePolicySubmit}>
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Policy Name</label>
+                <input
+                  type="text"
+                  required
+                  value={policyName}
+                  onChange={(e) => setPolicyName(e.target.value)}
+                  placeholder="e.g. orders-to-payments"
+                  style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Description</label>
+                <input
+                  type="text"
+                  value={policyDesc}
+                  onChange={(e) => setPolicyDesc(e.target.value)}
+                  placeholder="e.g. Authorizes order-service to invoke payment endpoints"
+                  style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '14px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Source SPIFFE ID (Caller)</label>
+                  <input
+                    type="text"
+                    required
+                    value={ruleSource}
+                    onChange={(e) => setRuleSource(e.target.value)}
+                    placeholder={`spiffe://${currentEnv?.trust_domain || 'domain'}/ns/prod/sa/order-service`}
+                    style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '12px', fontFamily: 'monospace' }}
+                  />
+                  {workloads.length > 0 && (
+                    <div style={{ marginTop: '4px', fontSize: '11px', color: '#64748b' }}>
+                      Pick from inventory:{' '}
+                      {workloads.slice(0, 2).map((w) => (
+                        <span
+                          key={w.id}
+                          onClick={() => setRuleSource(w.spiffe_id)}
+                          style={{ color: '#38bdf8', cursor: 'pointer', marginRight: '6px', textDecoration: 'underline' }}
+                        >
+                          {w.name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Destination SPIFFE ID</label>
+                  <input
+                    type="text"
+                    required
+                    value={ruleDest}
+                    onChange={(e) => setRuleDest(e.target.value)}
+                    placeholder={`spiffe://${currentEnv?.trust_domain || 'domain'}/ns/prod/sa/payment-service`}
+                    style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '12px', fontFamily: 'monospace' }}
+                  />
+                  {workloads.length > 0 && (
+                    <div style={{ marginTop: '4px', fontSize: '11px', color: '#64748b' }}>
+                      Pick from inventory:{' '}
+                      {workloads.slice(0, 2).map((w) => (
+                        <span
+                          key={w.id}
+                          onClick={() => setRuleDest(w.spiffe_id)}
+                          style={{ color: '#38bdf8', cursor: 'pointer', marginRight: '6px', textDecoration: 'underline' }}
+                        >
+                          {w.name}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '110px 110px 1fr', gap: '12px', marginBottom: '14px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Protocol</label>
+                  <select
+                    value={ruleProtocol}
+                    onChange={(e) => setRuleProtocol(e.target.value as any)}
+                    style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#38bdf8', fontWeight: 600, fontSize: '13px' }}
+                  >
+                    <option value="http">HTTP</option>
+                    <option value="grpc">gRPC</option>
+                    <option value="tcp">TCP</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Action</label>
+                  <select
+                    value={ruleAction}
+                    onChange={(e) => setRuleAction(e.target.value as any)}
+                    style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: ruleAction === 'ALLOW' ? '#34d399' : '#f87171', fontWeight: 600, fontSize: '13px' }}
+                  >
+                    <option value="ALLOW">ALLOW</option>
+                    <option value="DENY">DENY</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Allowed Paths (comma-separated)</label>
+                  <input
+                    type="text"
+                    value={rulePaths}
+                    onChange={(e) => setRulePaths(e.target.value)}
+                    placeholder="/v1/charges, /v1/refunds, *"
+                    style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ marginBottom: '20px' }}>
+                <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Allowed HTTP Methods</label>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  {['GET', 'POST', 'PUT', 'DELETE', 'PATCH', '*'].map((m) => {
+                    const isSelected = ruleMethods.includes(m);
+                    return (
+                      <button
+                        type="button"
+                        key={m}
+                        onClick={() => {
+                          if (isSelected) {
+                            setRuleMethods(ruleMethods.filter((x) => x !== m));
+                          } else {
+                            setRuleMethods([...ruleMethods, m]);
+                          }
+                        }}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '4px',
+                          border: `1px solid ${isSelected ? '#0284c7' : '#334155'}`,
+                          backgroundColor: isSelected ? '#0369a1' : '#090d16',
+                          color: isSelected ? '#fff' : '#cbd5e1',
+                          fontSize: '12px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {m}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setIsPolicyModalOpen(false)}
+                  style={{ padding: '8px 16px', backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '4px', color: '#cbd5e1', fontSize: '13px', cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  style={{ padding: '8px 16px', backgroundColor: '#0284c7', border: 'none', borderRadius: '4px', color: '#ffffff', fontWeight: 600, fontSize: '13px', cursor: 'pointer' }}
+                >
+                  Create Policy Draft
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

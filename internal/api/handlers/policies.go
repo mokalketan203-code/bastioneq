@@ -59,7 +59,11 @@ func (h *PolicyHandler) CreatePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	env, err := h.store.GetEnvironment(r.Context(), claims.OrganizationID, req.EnvironmentID)
+	lookupOrgID := claims.OrganizationID
+	if claims.IsPlatformAdmin {
+		lookupOrgID = ""
+	}
+	env, err := h.store.GetEnvironment(r.Context(), lookupOrgID, req.EnvironmentID)
 	if err != nil {
 		if errors.Is(err, database.ErrNotFound) || errors.Is(err, database.ErrAccessDenied) {
 			WriteError(w, r, http.StatusNotFound, "ENV_NOT_FOUND", "Environment not found in organization")
@@ -87,7 +91,7 @@ func (h *PolicyHandler) CreatePolicy(w http.ResponseWriter, r *http.Request) {
 
 	pol := &models.Policy{
 		ID:             policyID,
-		OrganizationID: claims.OrganizationID,
+		OrganizationID: env.OrganizationID,
 		EnvironmentID:  req.EnvironmentID,
 		Name:           req.Name,
 		Description:    req.Description,
@@ -117,7 +121,7 @@ func (h *PolicyHandler) CreatePolicy(w http.ResponseWriter, r *http.Request) {
 	})
 
 	_ = h.store.RecordAuditEvent(r.Context(), &models.AuditEvent{
-		OrganizationID: claims.OrganizationID,
+		OrganizationID: env.OrganizationID,
 		ActorID:        claims.UserID,
 		ActorRole:      claims.Role,
 		Action:         "POLICY_CREATE",
@@ -141,7 +145,13 @@ func (h *PolicyHandler) ListPolicies(w http.ResponseWriter, r *http.Request) {
 	}
 
 	envID := r.URL.Query().Get("environment_id")
-	policies, err := h.store.ListPolicies(r.Context(), claims.OrganizationID, envID)
+	lookupOrgID := claims.OrganizationID
+	if claims.IsPlatformAdmin && lookupOrgID == "" && envID != "" {
+		if env, err := h.store.GetEnvironment(r.Context(), "", envID); err == nil {
+			lookupOrgID = env.OrganizationID
+		}
+	}
+	policies, err := h.store.ListPolicies(r.Context(), lookupOrgID, envID)
 	if err != nil {
 		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to list policies")
 		return
@@ -157,7 +167,11 @@ func (h *PolicyHandler) GetPolicy(w http.ResponseWriter, r *http.Request, policy
 		return
 	}
 
-	pol, err := h.store.GetPolicy(r.Context(), claims.OrganizationID, policyID)
+	lookupOrgID := claims.OrganizationID
+	if claims.IsPlatformAdmin {
+		lookupOrgID = ""
+	}
+	pol, err := h.store.GetPolicy(r.Context(), lookupOrgID, policyID)
 	if err != nil {
 		if errors.Is(err, database.ErrNotFound) || errors.Is(err, database.ErrAccessDenied) {
 			WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Policy not found")
@@ -172,13 +186,17 @@ func (h *PolicyHandler) GetPolicy(w http.ResponseWriter, r *http.Request, policy
 
 func (h *PolicyHandler) ValidatePolicy(w http.ResponseWriter, r *http.Request, policyID string) {
 	claims := middleware.GetClaims(r.Context())
-	pol, err := h.store.GetPolicy(r.Context(), claims.OrganizationID, policyID)
+	lookupOrgID := claims.OrganizationID
+	if claims.IsPlatformAdmin {
+		lookupOrgID = ""
+	}
+	pol, err := h.store.GetPolicy(r.Context(), lookupOrgID, policyID)
 	if err != nil {
 		WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Policy not found")
 		return
 	}
 
-	env, err := h.store.GetEnvironment(r.Context(), claims.OrganizationID, pol.EnvironmentID)
+	env, err := h.store.GetEnvironment(r.Context(), lookupOrgID, pol.EnvironmentID)
 	if err != nil {
 		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to find environment")
 		return
@@ -190,7 +208,11 @@ func (h *PolicyHandler) ValidatePolicy(w http.ResponseWriter, r *http.Request, p
 
 func (h *PolicyHandler) SimulatePolicy(w http.ResponseWriter, r *http.Request, policyID string) {
 	claims := middleware.GetClaims(r.Context())
-	pol, err := h.store.GetPolicy(r.Context(), claims.OrganizationID, policyID)
+	lookupOrgID := claims.OrganizationID
+	if claims.IsPlatformAdmin {
+		lookupOrgID = ""
+	}
+	pol, err := h.store.GetPolicy(r.Context(), lookupOrgID, policyID)
 	if err != nil {
 		WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Policy not found")
 		return
@@ -208,13 +230,17 @@ func (h *PolicyHandler) SimulatePolicy(w http.ResponseWriter, r *http.Request, p
 
 func (h *PolicyHandler) DeployPolicy(w http.ResponseWriter, r *http.Request, policyID string) {
 	claims := middleware.GetClaims(r.Context())
-	pol, err := h.store.GetPolicy(r.Context(), claims.OrganizationID, policyID)
+	lookupOrgID := claims.OrganizationID
+	if claims.IsPlatformAdmin {
+		lookupOrgID = ""
+	}
+	pol, err := h.store.GetPolicy(r.Context(), lookupOrgID, policyID)
 	if err != nil {
 		WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Policy not found")
 		return
 	}
 
-	env, err := h.store.GetEnvironment(r.Context(), claims.OrganizationID, pol.EnvironmentID)
+	env, err := h.store.GetEnvironment(r.Context(), lookupOrgID, pol.EnvironmentID)
 	if err != nil {
 		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to find environment")
 		return
@@ -272,7 +298,11 @@ func (h *PolicyHandler) DeployPolicy(w http.ResponseWriter, r *http.Request, pol
 
 func (h *PolicyHandler) RollbackPolicy(w http.ResponseWriter, r *http.Request, policyID string) {
 	claims := middleware.GetClaims(r.Context())
-	pol, err := h.store.GetPolicy(r.Context(), claims.OrganizationID, policyID)
+	lookupOrgID := claims.OrganizationID
+	if claims.IsPlatformAdmin {
+		lookupOrgID = ""
+	}
+	pol, err := h.store.GetPolicy(r.Context(), lookupOrgID, policyID)
 	if err != nil {
 		WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Policy not found")
 		return

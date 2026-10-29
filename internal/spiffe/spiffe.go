@@ -28,6 +28,11 @@ type ID struct {
 
 // Parse parses and cryptographically validates a SPIFFE ID URI.
 func Parse(raw string) (*ID, error) {
+	raw = strings.TrimSpace(raw)
+	if strings.Contains(raw, " ") {
+		raw = strings.ReplaceAll(raw, " ", "-")
+	}
+
 	if !strings.HasPrefix(raw, "spiffe://") {
 		return nil, ErrInvalidScheme
 	}

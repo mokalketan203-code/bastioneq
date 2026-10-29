@@ -49,7 +49,11 @@ func (h *WorkloadHandler) CreateWorkload(w http.ResponseWriter, r *http.Request)
 	}
 
 	// Verify environment belongs to caller's organization
-	env, err := h.store.GetEnvironment(r.Context(), claims.OrganizationID, req.EnvironmentID)
+	lookupOrgID := claims.OrganizationID
+	if claims.IsPlatformAdmin {
+		lookupOrgID = ""
+	}
+	env, err := h.store.GetEnvironment(r.Context(), lookupOrgID, req.EnvironmentID)
 	if err != nil {
 		if errors.Is(err, database.ErrNotFound) || errors.Is(err, database.ErrAccessDenied) {
 			WriteError(w, r, http.StatusNotFound, "ENV_NOT_FOUND", "Environment not found in organization")
@@ -72,11 +76,11 @@ func (h *WorkloadHandler) CreateWorkload(w http.ResponseWriter, r *http.Request)
 
 	workload := &models.Workload{
 		ID:             workloadID,
-		OrganizationID: claims.OrganizationID,
+		OrganizationID: env.OrganizationID,
 		EnvironmentID:  req.EnvironmentID,
 		Name:           req.Name,
 		SPIFFEID:       parsedSPIFFE.Raw,
-		Status:         "pending_attestation",
+		Status:         "active",
 	}
 
 	if err := h.store.CreateWorkload(r.Context(), workload); err != nil {
@@ -89,7 +93,7 @@ func (h *WorkloadHandler) CreateWorkload(w http.ResponseWriter, r *http.Request)
 	}
 
 	_ = h.store.RecordAuditEvent(r.Context(), &models.AuditEvent{
-		OrganizationID: claims.OrganizationID,
+		OrganizationID: env.OrganizationID,
 		ActorID:        claims.UserID,
 		ActorRole:      claims.Role,
 		Action:         "WORKLOAD_REGISTER",
@@ -113,7 +117,14 @@ func (h *WorkloadHandler) ListWorkloads(w http.ResponseWriter, r *http.Request) 
 	}
 
 	envID := r.URL.Query().Get("environment_id")
-	workloads, err := h.store.ListWorkloads(r.Context(), claims.OrganizationID, envID)
+	lookupOrgID := claims.OrganizationID
+	if claims.IsPlatformAdmin && lookupOrgID == "" && envID != "" {
+		if env, err := h.store.GetEnvironment(r.Context(), "", envID); err == nil {
+			lookupOrgID = env.OrganizationID
+		}
+	}
+
+	workloads, err := h.store.ListWorkloads(r.Context(), lookupOrgID, envID)
 	if err != nil {
 		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to list workloads")
 		return

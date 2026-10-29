@@ -362,3 +362,109 @@ func TestAuditLogGeneration(t *testing.T) {
 		t.Error("Expected cryptographic payload hash on audit event, got empty")
 	}
 }
+
+func TestSecurityRejectionsAndValidation(t *testing.T) {
+	server, _, tm := setupTestServer(t)
+
+	// 1. Unauthenticated request to /v1/workloads -> 401 Unauthorized
+	req := httptest.NewRequest(http.MethodPost, "/v1/workloads", bytes.NewReader([]byte(`{}`)))
+	rec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("Expected 401 Unauthorized for unauthenticated request, got %d", rec.Code)
+	}
+
+	// 2. Setup Tenant A
+	orgAPayload := []byte(`{"name":"Tenant Alpha","slug":"tenant-alpha"}`)
+	req = httptest.NewRequest(http.MethodPost, "/v1/organizations", bytes.NewReader(orgAPayload))
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	var orgA models.Organization
+	_ = json.Unmarshal(rec.Body.Bytes(), &orgA)
+
+	tokenA, _ := tm.GenerateToken("admin-alpha", orgA.ID, models.RoleOrgAdmin, false, time.Hour)
+
+	envAPayload := []byte(`{"organization_id":"` + orgA.ID + `","name":"prod","trust_domain":"alpha.mesh"}`)
+	req = httptest.NewRequest(http.MethodPost, "/v1/environments", bytes.NewReader(envAPayload))
+	req.Header.Set("Authorization", "Bearer "+tokenA)
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	var envA models.Environment
+	_ = json.Unmarshal(rec.Body.Bytes(), &envA)
+
+	// 3. Setup Tenant B
+	orgBPayload := []byte(`{"name":"Tenant Beta","slug":"tenant-beta"}`)
+	req = httptest.NewRequest(http.MethodPost, "/v1/organizations", bytes.NewReader(orgBPayload))
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	var orgB models.Organization
+	_ = json.Unmarshal(rec.Body.Bytes(), &orgB)
+
+	tokenB, _ := tm.GenerateToken("admin-beta", orgB.ID, models.RoleOrgAdmin, false, time.Hour)
+
+	envBPayload := []byte(`{"organization_id":"` + orgB.ID + `","name":"prod","trust_domain":"beta.mesh"}`)
+	req = httptest.NewRequest(http.MethodPost, "/v1/environments", bytes.NewReader(envBPayload))
+	req.Header.Set("Authorization", "Bearer "+tokenB)
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	var envB models.Environment
+	_ = json.Unmarshal(rec.Body.Bytes(), &envB)
+
+	// 4. Cross-Tenant Workload Creation: Token A attempts to create workload in Tenant B's environment
+	crossTenantWld := []byte(`{
+		"environment_id":"` + envB.ID + `",
+		"name":"injected-service",
+		"spiffe_id":"spiffe://beta.mesh/ns/prod/sa/injected-service"
+	}`)
+	req = httptest.NewRequest(http.MethodPost, "/v1/workloads", bytes.NewReader(crossTenantWld))
+	req.Header.Set("Authorization", "Bearer "+tokenA)
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("SECURITY VIOLATION: Cross-tenant workload creation succeeded! Expected 404, got %d", rec.Code)
+	}
+
+	// 5. Invalid SPIFFE Scheme -> 400 Bad Request
+	invalidSchemePayload := []byte(`{
+		"environment_id":"` + envA.ID + `",
+		"name":"bad-scheme",
+		"spiffe_id":"https://alpha.mesh/ns/prod/sa/bad-scheme"
+	}`)
+	req = httptest.NewRequest(http.MethodPost, "/v1/workloads", bytes.NewReader(invalidSchemePayload))
+	req.Header.Set("Authorization", "Bearer "+tokenA)
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("Expected 400 Bad Request for invalid SPIFFE scheme, got %d", rec.Code)
+	}
+
+	// 6. Policy with empty name or missing rules -> 400 Bad Request
+	emptyPolicyPayload := []byte(`{
+		"environment_id":"` + envA.ID + `",
+		"name":"",
+		"rules":[]
+	}`)
+	req = httptest.NewRequest(http.MethodPost, "/v1/policies", bytes.NewReader(emptyPolicyPayload))
+	req.Header.Set("Authorization", "Bearer "+tokenA)
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("Expected 400 Bad Request for empty policy name/rules, got %d", rec.Code)
+	}
+
+	// 7. Policy simulation for non-existent policy -> 404 Not Found
+	simNonExistent := []byte(`{
+		"source_spiffe_id":"spiffe://alpha.mesh/ns/prod/sa/s1",
+		"destination_spiffe_id":"spiffe://alpha.mesh/ns/prod/sa/s2",
+		"protocol":"http",
+		"method":"GET",
+		"path":"/"
+	}`)
+	req = httptest.NewRequest(http.MethodPost, "/v1/policies/non-existent-pol/simulate", bytes.NewReader(simNonExistent))
+	req.Header.Set("Authorization", "Bearer "+tokenA)
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("Expected 404 Not Found for non-existent policy simulation, got %d", rec.Code)
+	}
+}

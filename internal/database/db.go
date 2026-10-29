@@ -73,9 +73,9 @@ type MemoryStore struct {
 	healthy        bool
 }
 
-// NewMemoryStore creates a clean in-memory store.
+// NewMemoryStore creates a clean in-memory store initialized with baseline bootstrap data.
 func NewMemoryStore() *MemoryStore {
-	return &MemoryStore{
+	store := &MemoryStore{
 		orgs:           make(map[string]*models.Organization),
 		orgSlugs:       make(map[string]string),
 		envs:           make(map[string]*models.Environment),
@@ -86,6 +86,160 @@ func NewMemoryStore() *MemoryStore {
 		auditLogs:      make([]*models.AuditEvent, 0),
 		securityEvents: make([]*models.SecurityEvent, 0),
 		healthy:        true,
+	}
+	store.SeedDefaults()
+	return store
+}
+
+// SeedDefaults populates standard demo organization, environment, workloads, and policy.
+func (m *MemoryStore) SeedDefaults() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	now := time.Now().UTC()
+
+	// Default Org
+	org := &models.Organization{
+		ID:        "org-acme-1",
+		Name:      "Acme Payments Corp",
+		Slug:      "acme-payments",
+		Plan:      "business",
+		Status:    "active",
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	m.orgs[org.ID] = org
+	m.orgSlugs[org.Slug] = org.ID
+
+	// Default Env
+	env := &models.Environment{
+		ID:             "env-prod-1",
+		OrganizationID: org.ID,
+		Name:           "production-aws",
+		TrustDomain:    "prod.acme.securemesh",
+		Description:    "Primary production hybrid cloud environment",
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	m.envs[env.ID] = env
+
+	// Default Workloads
+	w1 := &models.Workload{
+		ID:                  "wld-orders-1",
+		OrganizationID:      org.ID,
+		EnvironmentID:       env.ID,
+		Name:                "order-service",
+		SPIFFEID:            "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
+		Status:              "active",
+		ActiveConfigVersion: "v1.0",
+		CreatedAt:           now,
+		UpdatedAt:           now,
+	}
+	w2 := &models.Workload{
+		ID:                  "wld-payments-1",
+		OrganizationID:      org.ID,
+		EnvironmentID:       env.ID,
+		Name:                "payment-service",
+		SPIFFEID:            "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+		Status:              "active",
+		ActiveConfigVersion: "v1.0",
+		CreatedAt:           now,
+		UpdatedAt:           now,
+	}
+	m.workloads[w1.ID] = w1
+	m.workloads[w2.ID] = w2
+
+	// Default Policy
+	pol := &models.Policy{
+		ID:             "pol-orders-to-payments-1",
+		OrganizationID: org.ID,
+		EnvironmentID:  env.ID,
+		Name:           "orders-to-payments",
+		Description:    "Authorizes order-service to invoke payment-service charges and refunds via mTLS",
+		Status:         "deployed",
+		CurrentVersion: 1,
+		Rules: []models.PolicyRule{
+			{
+				SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
+				DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+				Protocol:            "http",
+				Methods:             []string{"POST", "GET"},
+				Paths:               []string{"/v1/charges", "/v1/refunds"},
+				Action:              "ALLOW",
+			},
+		},
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	m.policies[pol.ID] = pol
+
+	// Default Policy Version
+	b, _ := json.Marshal(pol.Rules)
+	hSum := sha256.Sum256(b)
+	hashStr := hex.EncodeToString(hSum[:])
+
+	m.policyVersions[pol.ID] = []*models.PolicyVersion{
+		{
+			ID:            "pol-ver-1",
+			PolicyID:      pol.ID,
+			Version:       1,
+			Rules:         pol.Rules,
+			CompiledHash:  hashStr,
+			ChangeSummary: "Initial deployed baseline zero-trust policy",
+			CreatedAt:     now,
+		},
+	}
+
+	// Default Security Event (idempotent check)
+	hasSecEvent := false
+	for _, e := range m.securityEvents {
+		if e.ID == "sec-ev-1" {
+			hasSecEvent = true
+			break
+		}
+	}
+	if !hasSecEvent {
+		m.securityEvents = append(m.securityEvents, &models.SecurityEvent{
+			ID:                  "sec-ev-1",
+			Timestamp:           now,
+			OrganizationID:      org.ID,
+			EnvironmentID:       env.ID,
+			SourceIdentity:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
+			DestinationIdentity: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+			Protocol:            "http",
+			Method:              "POST",
+			Path:                "/v1/charges",
+			Decision:            "PERMITTED",
+			Severity:            "INFO",
+			PolicyID:            pol.ID,
+			PolicyVersion:       1,
+		})
+	}
+
+	// Default Audit Event (idempotent check)
+	hasAuditEvent := false
+	for _, a := range m.auditLogs {
+		if a.ID == "aud-ev-1" {
+			hasAuditEvent = true
+			break
+		}
+	}
+	if !hasAuditEvent {
+		m.auditLogs = append(m.auditLogs, &models.AuditEvent{
+			ID:             "aud-ev-1",
+			OrganizationID: org.ID,
+			Timestamp:      now,
+			ActorID:        "system-bootstrap",
+			ActorRole:      "platform_admin",
+			Action:         "POLICY_DEPLOY",
+			ResourceType:   "policy",
+			ResourceID:     pol.ID,
+			PayloadHash:    hashStr,
+			Payload: map[string]interface{}{
+				"policy": pol.Name,
+				"status": "deployed",
+			},
+		})
 	}
 }
 
@@ -172,7 +326,7 @@ func (m *MemoryStore) GetEnvironment(ctx context.Context, orgID, envID string) (
 	if !ok {
 		return nil, ErrNotFound
 	}
-	if env.OrganizationID != orgID {
+	if orgID != "" && env.OrganizationID != orgID {
 		return nil, ErrAccessDenied
 	}
 	return env, nil
@@ -225,7 +379,7 @@ func (m *MemoryStore) GetWorkload(ctx context.Context, orgID, workloadID string)
 	if !ok {
 		return nil, ErrNotFound
 	}
-	if w.OrganizationID != orgID {
+	if orgID != "" && w.OrganizationID != orgID {
 		return nil, ErrAccessDenied
 	}
 	return w, nil
@@ -274,7 +428,7 @@ func (m *MemoryStore) GetPolicy(ctx context.Context, orgID, policyID string) (*m
 	if !ok {
 		return nil, ErrNotFound
 	}
-	if p.OrganizationID != orgID {
+	if orgID != "" && p.OrganizationID != orgID {
 		return nil, ErrAccessDenied
 	}
 	return p, nil
@@ -353,7 +507,7 @@ func (m *MemoryStore) GetPolicyDeployment(ctx context.Context, orgID, deployment
 	if !ok {
 		return nil, ErrNotFound
 	}
-	if d.OrganizationID != orgID {
+	if orgID != "" && d.OrganizationID != orgID {
 		return nil, ErrAccessDenied
 	}
 	return d, nil

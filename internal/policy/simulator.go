@@ -40,13 +40,13 @@ func (s *Simulator) Evaluate(rules []models.PolicyRule, req SimulationRequest) S
 	for i, r := range rules {
 		ruleNum := i + 1
 
-		// 1. Check Source SPIFFE ID
-		if r.SourceSPIFFEID != "*" && r.SourceSPIFFEID != req.SourceSPIFFEID {
+		// 1. Check Source SPIFFE ID (exact, wildcard, or subpath prefix)
+		if r.SourceSPIFFEID != "*" && r.SourceSPIFFEID != req.SourceSPIFFEID && !strings.HasPrefix(req.SourceSPIFFEID, r.SourceSPIFFEID+"/") {
 			continue
 		}
 
-		// 2. Check Destination SPIFFE ID
-		if r.DestinationSPIFFEID != "*" && r.DestinationSPIFFEID != req.DestinationSPIFFEID {
+		// 2. Check Destination SPIFFE ID (exact, wildcard, or subpath prefix)
+		if r.DestinationSPIFFEID != "*" && r.DestinationSPIFFEID != req.DestinationSPIFFEID && !strings.HasPrefix(req.DestinationSPIFFEID, r.DestinationSPIFFEID+"/") {
 			continue
 		}
 
