@@ -31,6 +31,7 @@ type ServerConfig struct {
 
 // DatabaseConfig holds PostgreSQL connection pooling and credential parameters.
 type DatabaseConfig struct {
+	Backend         string        `json:"backend"` // "memory" or "postgres"
 	Host            string        `json:"host"`
 	Port            int           `json:"port"`
 	User            string        `json:"user"`
@@ -40,6 +41,18 @@ type DatabaseConfig struct {
 	MaxOpenConns    int           `json:"max_open_conns"`
 	MaxIdleConns    int           `json:"max_idle_conns"`
 	ConnMaxLifetime time.Duration `json:"conn_max_lifetime"`
+}
+
+// DSN returns the PostgreSQL connection string formatted for the pg driver.
+func (d DatabaseConfig) DSN() string {
+	return fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=%s connect_timeout=5",
+		d.Host, d.Port, d.User, d.Password, d.DBName, d.SSLMode)
+}
+
+// RedactedDSN returns the connection string with the password masked.
+func (d DatabaseConfig) RedactedDSN() string {
+	return fmt.Sprintf("host=%s port=%d user=%s password=*** dbname=%s sslmode=%s",
+		d.Host, d.Port, d.User, d.DBName, d.SSLMode)
 }
 
 // SecurityConfig holds cryptographic keys and tenant isolation parameters.
@@ -70,6 +83,7 @@ func DefaultConfig() *Config {
 			MaxBodyBytes:   10 * 1024 * 1024, // 10MB
 		},
 		Database: DatabaseConfig{
+			Backend:         "memory",
 			Host:            "localhost",
 			Port:            5432,
 			User:            "postgres",
@@ -99,6 +113,14 @@ func LoadFromEnv() (*Config, error) {
 
 	if env := os.Getenv("SECUREMESH_ENV"); env != "" {
 		cfg.Environment = strings.ToLower(env)
+	}
+
+	if backend := os.Getenv("SECUREMESH_STORAGE_BACKEND"); backend != "" {
+		cfg.Database.Backend = strings.ToLower(backend)
+	} else if backend := os.Getenv("SECUREMESH_DB_BACKEND"); backend != "" {
+		cfg.Database.Backend = strings.ToLower(backend)
+	} else if cfg.Environment == "production" {
+		cfg.Database.Backend = "postgres"
 	}
 
 	if host := os.Getenv("SECUREMESH_SERVER_HOST"); host != "" {
@@ -156,6 +178,22 @@ func (c *Config) Validate() error {
 		return errors.New("max body bytes must be greater than 0")
 	}
 
+	if c.Database.Backend != "memory" && c.Database.Backend != "postgres" {
+		return fmt.Errorf("invalid storage backend: %s (must be 'memory' or 'postgres')", c.Database.Backend)
+	}
+
+	if c.Database.Backend == "postgres" {
+		if c.Database.Host == "" {
+			return errors.New("database host cannot be empty when postgres backend is selected")
+		}
+		if c.Database.DBName == "" {
+			return errors.New("database dbname cannot be empty when postgres backend is selected")
+		}
+		if c.Database.User == "" {
+			return errors.New("database user cannot be empty when postgres backend is selected")
+		}
+	}
+
 	if c.Environment == "production" {
 		if len(c.Security.JWTSecret) < 32 {
 			return errors.New("in production, SECUREMESH_JWT_SECRET must be at least 32 characters long")
@@ -178,8 +216,9 @@ func (c *Config) Validate() error {
 
 // String returns a safe, redacted representation of configuration.
 func (c *Config) String() string {
-	return fmt.Sprintf("Config[Env=%s Server=%s:%d DB=%s@%s:%d/%s SSL=%s LogLevel=%s]",
+	return fmt.Sprintf("Config[Env=%s Backend=%s Server=%s:%d DB=%s@%s:%d/%s SSL=%s LogLevel=%s]",
 		c.Environment,
+		c.Database.Backend,
 		c.Server.Host,
 		c.Server.Port,
 		c.Database.User,

@@ -94,3 +94,56 @@ func TestConfigStringMasksSecrets(t *testing.T) {
 		t.Error("cfg.String() leaked JWT secret!")
 	}
 }
+
+func TestConfig_DatabaseBackendAndDSN(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Database.Password = "SuperSecretPassword123!"
+
+	// Test DSN construction
+	dsn := cfg.Database.DSN()
+	if !strings.Contains(dsn, "user=postgres") || !strings.Contains(dsn, "dbname=securemesh") {
+		t.Errorf("Unexpected DSN output: %s", dsn)
+	}
+	if !strings.Contains(dsn, "password=SuperSecretPassword123!") {
+		t.Errorf("Expected DSN to contain password for driver, got: %s", dsn)
+	}
+
+	// Test Redacted DSN
+	redacted := cfg.Database.RedactedDSN()
+	if strings.Contains(redacted, "SuperSecretPassword123!") {
+		t.Errorf("RedactedDSN leaked password: %s", redacted)
+	}
+	if !strings.Contains(redacted, "password=***") {
+		t.Errorf("Expected password=*** in redacted DSN: %s", redacted)
+	}
+
+	// Test Invalid backend
+	cfg.Database.Backend = "redis"
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("Expected validation error for invalid backend 'redis', got nil")
+	}
+
+	// Test Postgres backend with missing fields
+	cfg.Database.Backend = "postgres"
+	cfg.Database.Host = ""
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("Expected validation error for postgres backend with empty host, got nil")
+	}
+
+	cfg.Database.Host = "localhost"
+	cfg.Database.DBName = ""
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("Expected validation error for postgres backend with empty dbname, got nil")
+	}
+
+	cfg.Database.DBName = "securemesh"
+	cfg.Database.User = ""
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("Expected validation error for postgres backend with empty user, got nil")
+	}
+
+	cfg.Database.User = "postgres"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Expected valid postgres config, got err: %v", err)
+	}
+}

@@ -23,6 +23,7 @@ var (
 // Store defines all data persistence operations required by the SecureMesh Control Plane.
 type Store interface {
 	Ping(ctx context.Context) error
+	Close() error
 
 	// Organizations
 	CreateOrganization(ctx context.Context, org *models.Organization) error
@@ -255,6 +256,10 @@ func (m *MemoryStore) Ping(ctx context.Context) error {
 	if !m.healthy {
 		return errors.New("database connection refused")
 	}
+	return nil
+}
+
+func (m *MemoryStore) Close() error {
 	return nil
 }
 

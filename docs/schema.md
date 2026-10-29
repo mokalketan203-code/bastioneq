@@ -61,4 +61,57 @@ erDiagram
 | `policies` | `idx_policies_org_env (organization_id, environment_id)` | Policy evaluation and compilation queries. |
 | `policy_versions` | `idx_policy_versions_policy (policy_id)` | History, diff inspection, and version rollback. |
 | `audit_events` | `idx_audit_events_org_time (organization_id, timestamp DESC)` | Reverse-chronological audit inspection and SIEM export. |
+| `security_events` | `idx_security_events_org_env_time (organization_id, environment_id, timestamp DESC)` | Real-time security telemetry & authorization alerts. |
 | `idempotency_records` | `idx_idempotency_expires (expires_at)` | Efficient cron eviction of expired idempotency keys. |
+
+---
+
+## 5. PostgreSQL Persistence Adapter & Operations
+
+### 5.1 Storage Backend Selection
+SecureMesh supports two storage backends via `SECUREMESH_STORAGE_BACKEND`:
+- **`memory`** (Default in development): Thread-safe in-memory store initialized with deterministic demo data for offline development, ephemeral CI environments, and unit testing.
+- **`postgres`** (Mandatory in production): Durable PostgreSQL relational storage using connection pooling, parameterized queries, and atomic multi-step transactions.
+
+To run with PostgreSQL:
+```bash
+export SECUREMESH_STORAGE_BACKEND=postgres
+export SECUREMESH_DB_HOST=127.0.0.1
+export SECUREMESH_DB_PORT=5432
+export SECUREMESH_DB_NAME=securemesh
+export SECUREMESH_DB_USER=securemesh_app
+export SECUREMESH_DB_PASSWORD="your-strong-db-password"
+export SECUREMESH_DB_SSLMODE=verify-full
+```
+
+### 5.2 Database Setup & Least-Privilege Permissions
+Create the database and application user in PostgreSQL:
+```sql
+CREATE DATABASE securemesh;
+CREATE USER securemesh_app WITH ENCRYPTED PASSWORD 'your-strong-db-password';
+GRANT CONNECT ON DATABASE securemesh TO securemesh_app;
+\c securemesh
+GRANT USAGE ON SCHEMA public TO securemesh_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO securemesh_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO securemesh_app;
+-- Restrict audit_events to append-only (revoke UPDATE and DELETE)
+REVOKE UPDATE, DELETE ON audit_events FROM securemesh_app;
+```
+
+### 5.3 Automated Schema Migrations
+The PostgreSQL adapter executes versioned migrations automatically on startup:
+- `000001_initial_schema.up.sql`: Core relational tables, organizations, environments, workloads, policies, policy versions, and audit log.
+- `000002_security_events.up.sql`: Security events telemetry table and indexing.
+
+Applied migrations are tracked in the `schema_migrations` table. Migrations are idempotent and run within explicit transactions.
+
+### 5.4 Database Integration Testing
+Unit tests run offline without external dependencies. To execute the live database integration suite against a dedicated test database:
+```bash
+export SECUREMESH_TEST_DB_HOST=127.0.0.1
+export SECUREMESH_TEST_DB_NAME=securemesh_test
+export SECUREMESH_TEST_DB_USER=postgres
+export SECUREMESH_TEST_DB_PASSWORD="test-password"
+go test -v ./internal/database
+```
+When no PostgreSQL instance is reachable on `127.0.0.1:5432`, the live integration suite reports a clean `SKIP` status while all unit tests execute and pass.

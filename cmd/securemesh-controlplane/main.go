@@ -25,8 +25,33 @@ func main() {
 	logger := telemetry.NewLogger(cfg.Telemetry.LogLevel, os.Stdout)
 	logger.Info("Initializing SecureMesh Control Plane", "config", cfg.String())
 
-	// Store initialization (MemoryStore for local/testing, PostgreSQL in production)
-	store := database.NewMemoryStore()
+	// Store initialization based on configured backend (PostgreSQL for durable persistence, MemoryStore for dev/testing)
+	var store database.Store
+	if cfg.Database.Backend == "postgres" {
+		logger.Info("Connecting to PostgreSQL persistence store", "dsn", cfg.Database.RedactedDSN())
+		pgStore, err := database.NewPostgresStore(cfg.Database)
+		if err != nil {
+			logger.Error("Failed to connect to PostgreSQL database", "error", err.Error(), "dsn", cfg.Database.RedactedDSN())
+			os.Exit(1)
+		}
+		// Run versioned migrations
+		migrateCtx, migrateCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		if err := pgStore.Migrate(migrateCtx); err != nil {
+			migrateCancel()
+			logger.Error("Database schema migration failed", "error", err.Error())
+			_ = pgStore.Close()
+			os.Exit(1)
+		}
+		migrateCancel()
+		store = pgStore
+		logger.Info("PostgreSQL store initialized and migrations applied successfully")
+	} else {
+		logger.Info("Initializing in-memory development store with default bootstrap seed")
+		store = database.NewMemoryStore()
+	}
+	defer func() {
+		_ = store.Close()
+	}()
 
 	tokenManager, err := auth.NewTokenManager(cfg.Security.JWTSecret, cfg.Security.TokenIssuer)
 	if err != nil {
