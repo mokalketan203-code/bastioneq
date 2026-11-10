@@ -39,6 +39,7 @@ type Store interface {
 	CreateWorkload(ctx context.Context, w *models.Workload) error
 	GetWorkload(ctx context.Context, orgID, workloadID string) (*models.Workload, error)
 	ListWorkloads(ctx context.Context, orgID, envID string) ([]*models.Workload, error)
+	UpdateWorkload(ctx context.Context, w *models.Workload) error
 
 	// Policies
 	CreatePolicy(ctx context.Context, p *models.Policy) error
@@ -403,6 +404,22 @@ func (m *MemoryStore) ListWorkloads(ctx context.Context, orgID, envID string) ([
 		}
 	}
 	return out, nil
+}
+
+func (m *MemoryStore) UpdateWorkload(ctx context.Context, w *models.Workload) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	existing, ok := m.workloads[w.ID]
+	if !ok {
+		return ErrNotFound
+	}
+	if w.OrganizationID != "" && existing.OrganizationID != w.OrganizationID {
+		return ErrAccessDenied
+	}
+	w.UpdatedAt = time.Now().UTC()
+	m.workloads[w.ID] = w
+	return nil
 }
 
 func (m *MemoryStore) CreatePolicy(ctx context.Context, p *models.Policy) error {

@@ -216,6 +216,11 @@ var rolePermissions = map[string]map[string]bool{
 		PermPolicyRead: true,
 		PermAuditRead: true,
 	},
+	models.RoleAutomationClient: {
+		PermWorkloadRead:  true,
+		PermWorkloadWrite: true,
+		PermPolicyRead:    true,
+	},
 }
 
 // HasPermission checks if a given role possesses the required permission.

@@ -462,13 +462,13 @@ func (s *PostgresStore) CreateWorkload(ctx context.Context, w *models.Workload) 
 func (s *PostgresStore) GetWorkload(ctx context.Context, orgID, workloadID string) (*models.Workload, error) {
 	normWorkloadID := normalizeUUID(workloadID)
 	query := `
-		SELECT id, organization_id, environment_id, name, spiffe_id, status, active_config_version, created_at, updated_at
+		SELECT id, organization_id, environment_id, name, spiffe_id, status, active_config_version, last_heartbeat, created_at, updated_at
 		FROM workloads
 		WHERE id = $1
 	`
 	var w models.Workload
 	err := s.db.QueryRowContext(ctx, query, normWorkloadID).Scan(
-		&w.ID, &w.OrganizationID, &w.EnvironmentID, &w.Name, &w.SPIFFEID, &w.Status, &w.ActiveConfigVersion, &w.CreatedAt, &w.UpdatedAt,
+		&w.ID, &w.OrganizationID, &w.EnvironmentID, &w.Name, &w.SPIFFEID, &w.Status, &w.ActiveConfigVersion, &w.LastHeartbeat, &w.CreatedAt, &w.UpdatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -488,16 +488,16 @@ func (s *PostgresStore) ListWorkloads(ctx context.Context, orgID, envID string) 
 	var args []interface{}
 
 	if orgID != "" && envID != "" {
-		query = `SELECT id, organization_id, environment_id, name, spiffe_id, status, active_config_version, created_at, updated_at FROM workloads WHERE organization_id = $1 AND environment_id = $2 ORDER BY created_at ASC`
+		query = `SELECT id, organization_id, environment_id, name, spiffe_id, status, active_config_version, last_heartbeat, created_at, updated_at FROM workloads WHERE organization_id = $1 AND environment_id = $2 ORDER BY created_at ASC`
 		args = []interface{}{normalizeUUID(orgID), normalizeUUID(envID)}
 	} else if orgID != "" {
-		query = `SELECT id, organization_id, environment_id, name, spiffe_id, status, active_config_version, created_at, updated_at FROM workloads WHERE organization_id = $1 ORDER BY created_at ASC`
+		query = `SELECT id, organization_id, environment_id, name, spiffe_id, status, active_config_version, last_heartbeat, created_at, updated_at FROM workloads WHERE organization_id = $1 ORDER BY created_at ASC`
 		args = []interface{}{normalizeUUID(orgID)}
 	} else if envID != "" {
-		query = `SELECT id, organization_id, environment_id, name, spiffe_id, status, active_config_version, created_at, updated_at FROM workloads WHERE environment_id = $1 ORDER BY created_at ASC`
+		query = `SELECT id, organization_id, environment_id, name, spiffe_id, status, active_config_version, last_heartbeat, created_at, updated_at FROM workloads WHERE environment_id = $1 ORDER BY created_at ASC`
 		args = []interface{}{normalizeUUID(envID)}
 	} else {
-		query = `SELECT id, organization_id, environment_id, name, spiffe_id, status, active_config_version, created_at, updated_at FROM workloads ORDER BY created_at ASC`
+		query = `SELECT id, organization_id, environment_id, name, spiffe_id, status, active_config_version, last_heartbeat, created_at, updated_at FROM workloads ORDER BY created_at ASC`
 	}
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
@@ -509,12 +509,49 @@ func (s *PostgresStore) ListWorkloads(ctx context.Context, orgID, envID string) 
 	out := make([]*models.Workload, 0)
 	for rows.Next() {
 		var w models.Workload
-		if err := rows.Scan(&w.ID, &w.OrganizationID, &w.EnvironmentID, &w.Name, &w.SPIFFEID, &w.Status, &w.ActiveConfigVersion, &w.CreatedAt, &w.UpdatedAt); err != nil {
+		if err := rows.Scan(&w.ID, &w.OrganizationID, &w.EnvironmentID, &w.Name, &w.SPIFFEID, &w.Status, &w.ActiveConfigVersion, &w.LastHeartbeat, &w.CreatedAt, &w.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("failed to scan workload: %w", err)
 		}
 		out = append(out, &w)
 	}
 	return out, rows.Err()
+}
+
+func (s *PostgresStore) UpdateWorkload(ctx context.Context, w *models.Workload) error {
+	if w == nil {
+		return ErrInvalidPayload
+	}
+	normID := normalizeUUID(w.ID)
+	w.UpdatedAt = time.Now().UTC()
+
+	var query string
+	var args []interface{}
+	if w.OrganizationID != "" {
+		normOrgID := normalizeUUID(w.OrganizationID)
+		query = `
+			UPDATE workloads
+			SET status = $1, active_config_version = $2, last_heartbeat = $3, updated_at = $4
+			WHERE id = $5 AND organization_id = $6
+		`
+		args = []interface{}{w.Status, w.ActiveConfigVersion, w.LastHeartbeat, w.UpdatedAt, normID, normOrgID}
+	} else {
+		query = `
+			UPDATE workloads
+			SET status = $1, active_config_version = $2, last_heartbeat = $3, updated_at = $4
+			WHERE id = $5
+		`
+		args = []interface{}{w.Status, w.ActiveConfigVersion, w.LastHeartbeat, w.UpdatedAt, normID}
+	}
+
+	res, err := s.db.ExecContext(ctx, query, args...)
+	if err != nil {
+		return mapPqError(err, "update workload")
+	}
+	rowsAffected, _ := res.RowsAffected()
+	if rowsAffected == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // -------------------------------------------------------------------------------------------------

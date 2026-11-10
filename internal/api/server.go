@@ -60,6 +60,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	envH := handlers.NewEnvironmentHandler(s.store)
 	workloadH := handlers.NewWorkloadHandler(s.store)
 	policyH := handlers.NewPolicyHandler(s.store)
+	agentH := handlers.NewAgentHandler(s.store)
 
 	// Public Health Probes
 	mux.HandleFunc("/healthz", healthH.Liveness)
@@ -300,6 +301,30 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 				return
 			}
 			handlers.WriteJSON(w, http.StatusOK, events)
+		}))).ServeHTTP(w, r)
+	})
+
+	// Agent Endpoints
+	mux.HandleFunc("/v1/agent/heartbeat", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+			return
+		}
+		authMiddleware(middleware.RequirePermission(auth.PermWorkloadWrite)(http.HandlerFunc(agentH.Heartbeat))).ServeHTTP(w, r)
+	})
+
+	mux.HandleFunc("/v1/agent/config/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+			return
+		}
+		workloadID := strings.TrimPrefix(r.URL.Path, "/v1/agent/config/")
+		if workloadID == "" || strings.Contains(workloadID, "/") {
+			handlers.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Endpoint not found")
+			return
+		}
+		authMiddleware(middleware.RequirePermission(auth.PermWorkloadRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			agentH.GetConfig(w, r, workloadID)
 		}))).ServeHTTP(w, r)
 	})
 }

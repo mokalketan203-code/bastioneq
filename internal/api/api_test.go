@@ -468,3 +468,89 @@ func TestSecurityRejectionsAndValidation(t *testing.T) {
 		t.Errorf("Expected 404 Not Found for non-existent policy simulation, got %d", rec.Code)
 	}
 }
+
+func TestAgentEndpoints_HeartbeatAndConfig(t *testing.T) {
+	server, store, tm := setupTestServer(t)
+
+	// Baseline seed has org-acme-1 with workload wld-orders-1
+	token, err := tm.GenerateToken("agent-runner", "org-acme-1", models.RoleOrgAdmin, false, time.Hour)
+	if err != nil {
+		t.Fatalf("Failed to generate token: %v", err)
+	}
+
+	// 1. Heartbeat without token -> 401
+	hbPayload := []byte(`{"workload_id":"wld-orders-1","spiffe_id":"spiffe://prod.acme.securemesh/ns/prod/sa/order-service","active_config_version":"v1.0"}`)
+	req := httptest.NewRequest(http.MethodPost, "/v1/agent/heartbeat", bytes.NewReader(hbPayload))
+	rec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("Expected 401 Unauthorized without token, got %d", rec.Code)
+	}
+
+	// 2. Heartbeat with valid token -> 200 OK
+	req = httptest.NewRequest(http.MethodPost, "/v1/agent/heartbeat", bytes.NewReader(hbPayload))
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for heartbeat, got %d (body: %s)", rec.Code, rec.Body.String())
+	}
+
+	var hbResp map[string]interface{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &hbResp); err != nil {
+		t.Fatalf("Failed to parse heartbeat response: %v", err)
+	}
+	if hbResp["status"] != "ok" {
+		t.Errorf("Expected status 'ok', got %v", hbResp["status"])
+	}
+
+	// 3. Verify workload record in store updated
+	wld, err := store.GetWorkload(t.Context(), "org-acme-1", "wld-orders-1")
+	if err != nil {
+		t.Fatalf("Failed to retrieve updated workload: %v", err)
+	}
+	if wld.LastHeartbeat == nil {
+		t.Error("Expected LastHeartbeat to be set after heartbeat")
+	}
+	if wld.ActiveConfigVersion != "v1.0" {
+		t.Errorf("Expected ActiveConfigVersion 'v1.0', got %q", wld.ActiveConfigVersion)
+	}
+
+	// 4. Config sync without token -> 401
+	req = httptest.NewRequest(http.MethodGet, "/v1/agent/config/wld-orders-1", nil)
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("Expected 401 Unauthorized for config without token, got %d", rec.Code)
+	}
+
+	// 5. Config sync with valid token -> 200 OK
+	req = httptest.NewRequest(http.MethodGet, "/v1/agent/config/wld-orders-1", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for config, got %d (body: %s)", rec.Code, rec.Body.String())
+	}
+
+	var cfgResp map[string]interface{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &cfgResp); err != nil {
+		t.Fatalf("Failed to parse config response: %v", err)
+	}
+	if cfgResp["workload_id"] != "wld-orders-1" {
+		t.Errorf("Expected workload_id 'wld-orders-1', got %v", cfgResp["workload_id"])
+	}
+	if cfgResp["bootstrap_yaml"] == "" {
+		t.Error("Expected non-empty bootstrap_yaml")
+	}
+
+	// 6. Config sync cross-tenant check (Tenant B token cannot access Tenant A workload)
+	tokenB, _ := tm.GenerateToken("user-b", "org-beta-other", models.RoleOrgAdmin, false, time.Hour)
+	req = httptest.NewRequest(http.MethodGet, "/v1/agent/config/wld-orders-1", nil)
+	req.Header.Set("Authorization", "Bearer "+tokenB)
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("Expected 404 Not Found for cross-tenant config request, got %d", rec.Code)
+	}
+}
