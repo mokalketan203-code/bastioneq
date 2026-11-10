@@ -6,6 +6,24 @@ import {
 import { api, setSessionToken } from './api';
 import { Organization, Environment, Workload, Policy, SecurityEvent, AuditEvent, SimulationResult, PolicyRule } from './types';
 
+function isWorkloadOnline(w: Workload): boolean {
+  if (!w.last_heartbeat) return false;
+  const hbTime = new Date(w.last_heartbeat).getTime();
+  const now = Date.now();
+  return (now - hbTime) < 120 * 1000;
+}
+
+function formatHeartbeat(w: Workload): string {
+  if (!w.last_heartbeat) return 'Never (Pending)';
+  const diffSec = Math.floor((Date.now() - new Date(w.last_heartbeat).getTime()) / 1000);
+  if (diffSec < 0) return 'Just now';
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHour = Math.floor(diffMin / 60);
+  return `${diffHour}h ago`;
+}
+
 export function App() {
   const [activeTab, setActiveTab] = useState<'overview' | 'workloads' | 'policies' | 'simulator' | 'security' | 'audit' | 'licensing'>('overview');
   const [healthStatus, setHealthStatus] = useState<string>('Checking...');
@@ -47,10 +65,16 @@ export function App() {
   const [simPath, setSimPath] = useState('/v1/charges');
   const [simResult, setSimResult] = useState<SimulationResult | null>(null);
 
-  // Initialize and load default state
+  // Initialize and load default state with periodic telemetry auto-refresh
   useEffect(() => {
     initApp();
-  }, []);
+    const timer = setInterval(() => {
+      if (currentEnv) {
+        refreshData(currentEnv.id);
+      }
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [currentEnv?.id]);
 
   async function initApp() {
     try {
@@ -396,16 +420,17 @@ export function App() {
           {activeTab === 'overview' && (
             <div>
               <h1 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '20px' }}>Security & Workload Overview</h1>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', marginBottom: '24px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '16px', marginBottom: '24px' }}>
                 {[
                   { label: 'Protected Workloads', val: workloads.length, sub: 'Cryptographically Attested' },
+                  { label: 'Live Node Agents', val: `${workloads.filter(isWorkloadOnline).length} / ${workloads.length}`, sub: 'Active Heartbeats' },
                   { label: 'Active Policies', val: policies.length, sub: 'Default-Deny Enforced' },
                   { label: 'Security Decisions', val: securityEvents.length, sub: 'Evaluated by Sidecars' },
                   { label: 'Audit Records', val: auditEvents.length, sub: 'Append-Only Ledger' },
                 ].map((stat, idx) => (
                   <div key={idx} style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', padding: '20px' }}>
                     <div style={{ fontSize: '13px', color: '#94a3b8', marginBottom: '6px' }}>{stat.label}</div>
-                    <div style={{ fontSize: '32px', fontWeight: 700, color: '#f8fafc' }}>{stat.val}</div>
+                    <div style={{ fontSize: '28px', fontWeight: 700, color: '#f8fafc' }}>{stat.val}</div>
                     <div style={{ fontSize: '11px', color: '#38bdf8', marginTop: '4px' }}>{stat.sub}</div>
                   </div>
                 ))}
@@ -452,30 +477,55 @@ export function App() {
                     <tr style={{ borderBottom: '1px solid #1e293b', color: '#94a3b8' }}>
                       <th style={{ padding: '12px 16px' }}>Service Name</th>
                       <th style={{ padding: '12px 16px' }}>Verifiable SPIFFE ID</th>
-                      <th style={{ padding: '12px 16px' }}>Attestation Status</th>
-                      <th style={{ padding: '12px 16px' }}>Active Config</th>
+                      <th style={{ padding: '12px 16px' }}>Agent Health</th>
+                      <th style={{ padding: '12px 16px' }}>Last Heartbeat</th>
+                      <th style={{ padding: '12px 16px' }}>Active Envoy Config</th>
                     </tr>
                   </thead>
                   <tbody>
                     {workloads.length === 0 ? (
                       <tr>
-                        <td colSpan={4} style={{ padding: '24px', textAlign: 'center', color: '#64748b' }}>
+                        <td colSpan={5} style={{ padding: '24px', textAlign: 'center', color: '#64748b' }}>
                           No workloads registered yet. Click "+ Register Workload" above to register your first service.
                         </td>
                       </tr>
                     ) : (
-                      workloads.map((w) => (
-                        <tr key={w.id} style={{ borderBottom: '1px solid #1e293b' }}>
-                          <td style={{ padding: '12px 16px', fontWeight: 600, color: '#f8fafc' }}>{w.name}</td>
-                          <td style={{ padding: '12px 16px', fontFamily: 'monospace', color: '#38bdf8' }}>{w.spiffe_id}</td>
-                          <td style={{ padding: '12px 16px' }}>
-                            <span style={{ padding: '3px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 600, backgroundColor: '#064e3b', color: '#34d399' }}>
-                              {w.status.toUpperCase()}
-                            </span>
-                          </td>
-                          <td style={{ padding: '12px 16px', color: '#94a3b8' }}>{w.active_config_version || 'v1.0 (Latest)'}</td>
-                        </tr>
-                      ))
+                      workloads.map((w) => {
+                        const online = isWorkloadOnline(w);
+                        const hasHeartbeat = !!w.last_heartbeat;
+                        return (
+                          <tr key={w.id} style={{ borderBottom: '1px solid #1e293b' }}>
+                            <td style={{ padding: '12px 16px', fontWeight: 600, color: '#f8fafc' }}>{w.name}</td>
+                            <td style={{ padding: '12px 16px', fontFamily: 'monospace', color: '#38bdf8' }}>{w.spiffe_id}</td>
+                            <td style={{ padding: '12px 16px' }}>
+                              {online ? (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 600, backgroundColor: '#064e3b', color: '#34d399' }}>
+                                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#34d399' }} />
+                                  ONLINE
+                                </span>
+                              ) : hasHeartbeat ? (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 600, backgroundColor: '#450a0a', color: '#f87171' }}>
+                                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#f87171' }} />
+                                  OFFLINE
+                                </span>
+                              ) : (
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 8px', borderRadius: '12px', fontSize: '11px', fontWeight: 600, backgroundColor: '#422006', color: '#facc15' }}>
+                                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#facc15' }} />
+                                  PENDING
+                                </span>
+                              )}
+                            </td>
+                            <td style={{ padding: '12px 16px', color: '#94a3b8', fontSize: '12px' }}>
+                              {formatHeartbeat(w)}
+                            </td>
+                            <td style={{ padding: '12px 16px', color: '#94a3b8' }}>
+                              <span style={{ padding: '2px 6px', borderRadius: '4px', backgroundColor: '#1e293b', fontFamily: 'monospace', fontSize: '12px', color: '#e2e8f0' }}>
+                                {w.active_config_version || 'v1.0 (Synced)'}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
