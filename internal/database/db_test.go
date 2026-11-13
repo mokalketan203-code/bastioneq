@@ -157,3 +157,79 @@ func TestMemoryStore_PingAndHealth(t *testing.T) {
 		t.Errorf("Expected ping to fail when store is marked unhealthy")
 	}
 }
+
+func TestMemoryStore_UserAndMembershipLifecycle(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryStore()
+
+	// Verify seeded demo admin
+	admin, err := store.GetUserByEmail(ctx, "ADMIN@ACME.COM")
+	if err != nil || admin == nil {
+		t.Fatalf("Expected seeded demo admin user, got: %v", err)
+	}
+	if admin.Email != "admin@acme.com" || !admin.IsPlatformAdmin {
+		t.Errorf("Unexpected admin fields: %+v", admin)
+	}
+
+	mem, err := store.GetOrganizationMembership(ctx, "org-acme-1", admin.ID)
+	if err != nil || mem == nil {
+		t.Fatalf("Expected seeded admin membership in org-acme-1, got: %v", err)
+	}
+	if mem.RoleID != models.RoleOrgAdmin {
+		t.Errorf("Expected RoleOrgAdmin, got: %s", mem.RoleID)
+	}
+
+	adminOrgs, err := store.ListUserOrganizations(ctx, admin.ID)
+	if err != nil || len(adminOrgs) != 1 {
+		t.Fatalf("Expected 1 org for admin, got %d (err: %v)", len(adminOrgs), err)
+	}
+
+	// Create new user
+	newUser := &models.User{
+		ID:           "usr-alice-1",
+		Email:        "alice@example.com",
+		PasswordHash: "salt:hash",
+		FullName:     "Alice Smith",
+		Status:       "active",
+	}
+	if err := store.CreateUser(ctx, newUser); err != nil {
+		t.Fatalf("Failed to create user: %v", err)
+	}
+
+	// Duplicate email rejection
+	dupUser := &models.User{
+		ID:           "usr-alice-2",
+		Email:        "ALICE@EXAMPLE.COM",
+		PasswordHash: "salt:hash",
+		FullName:     "Alice Duplicate",
+	}
+	if err := store.CreateUser(ctx, dupUser); !errors.Is(err, ErrAlreadyExists) {
+		t.Errorf("Expected ErrAlreadyExists on duplicate email, got: %v", err)
+	}
+
+	// Membership lifecycle
+	newMem := &models.OrganizationMembership{
+		ID:             "mem-alice-1",
+		OrganizationID: "org-acme-1",
+		UserID:         newUser.ID,
+		RoleID:         models.RoleSecurityAdmin,
+	}
+	if err := store.CreateOrganizationMembership(ctx, newMem); err != nil {
+		t.Fatalf("Failed to create membership: %v", err)
+	}
+
+	// Duplicate membership rejection
+	if err := store.CreateOrganizationMembership(ctx, newMem); !errors.Is(err, ErrAlreadyExists) {
+		t.Errorf("Expected ErrAlreadyExists on duplicate membership, got: %v", err)
+	}
+
+	fetchedMem, err := store.GetOrganizationMembership(ctx, "org-acme-1", newUser.ID)
+	if err != nil || fetchedMem.RoleID != models.RoleSecurityAdmin {
+		t.Errorf("Failed to retrieve user membership: %v", err)
+	}
+
+	userOrgs, err := store.ListUserOrganizations(ctx, newUser.ID)
+	if err != nil || len(userOrgs) != 1 || userOrgs[0].ID != "org-acme-1" {
+		t.Errorf("Expected 1 organization for new user, got %+v", userOrgs)
+	}
+}

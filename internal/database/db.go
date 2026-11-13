@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,6 +25,14 @@ var (
 type Store interface {
 	Ping(ctx context.Context) error
 	Close() error
+
+	// Users & Memberships
+	CreateUser(ctx context.Context, u *models.User) error
+	GetUser(ctx context.Context, id string) (*models.User, error)
+	GetUserByEmail(ctx context.Context, email string) (*models.User, error)
+	CreateOrganizationMembership(ctx context.Context, m *models.OrganizationMembership) error
+	GetOrganizationMembership(ctx context.Context, orgID, userID string) (*models.OrganizationMembership, error)
+	ListUserOrganizations(ctx context.Context, userID string) ([]*models.Organization, error)
 
 	// Organizations
 	CreateOrganization(ctx context.Context, org *models.Organization) error
@@ -63,6 +72,9 @@ type Store interface {
 // MemoryStore is an in-memory, thread-safe implementation of Store for development and testing.
 type MemoryStore struct {
 	mu             sync.RWMutex
+	users          map[string]*models.User
+	userEmails     map[string]string // lowercase email -> id
+	memberships    map[string]*models.OrganizationMembership
 	orgs           map[string]*models.Organization
 	orgSlugs       map[string]string // slug -> id
 	envs           map[string]*models.Environment
@@ -78,6 +90,9 @@ type MemoryStore struct {
 // NewMemoryStore creates a clean in-memory store initialized with baseline bootstrap data.
 func NewMemoryStore() *MemoryStore {
 	store := &MemoryStore{
+		users:          make(map[string]*models.User),
+		userEmails:     make(map[string]string),
+		memberships:    make(map[string]*models.OrganizationMembership),
 		orgs:           make(map[string]*models.Organization),
 		orgSlugs:       make(map[string]string),
 		envs:           make(map[string]*models.Environment),
@@ -243,6 +258,31 @@ func (m *MemoryStore) SeedDefaults() {
 			},
 		})
 	}
+
+	// Default Demo Admin User (admin@acme.com / admin123)
+	demoUser := &models.User{
+		ID:              "usr-admin-1",
+		Email:           "admin@acme.com",
+		PasswordHash:    "0102030405060708090a0b0c0d0e0f10:28fe5144c5e57d8d7ecc4134c94f9f56e407a13c66100ce6a4188cf2ced97db2",
+		FullName:        "Acme Administrator",
+		IsPlatformAdmin: true,
+		Status:          "active",
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	m.users[demoUser.ID] = demoUser
+	m.userEmails[strings.ToLower(demoUser.Email)] = demoUser.ID
+
+	// Default Org Membership
+	membership := &models.OrganizationMembership{
+		ID:             "mem-admin-1",
+		OrganizationID: org.ID,
+		UserID:         demoUser.ID,
+		RoleID:         models.RoleOrgAdmin,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	m.memberships[org.ID+":"+demoUser.ID] = membership
 }
 
 func (m *MemoryStore) SetHealthy(healthy bool) {
@@ -262,6 +302,93 @@ func (m *MemoryStore) Ping(ctx context.Context) error {
 
 func (m *MemoryStore) Close() error {
 	return nil
+}
+
+func (m *MemoryStore) CreateUser(ctx context.Context, u *models.User) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	emailKey := strings.ToLower(strings.TrimSpace(u.Email))
+	if _, exists := m.userEmails[emailKey]; exists {
+		return fmt.Errorf("%w: user email '%s'", ErrAlreadyExists, u.Email)
+	}
+	if u.CreatedAt.IsZero() {
+		u.CreatedAt = time.Now().UTC()
+	}
+	u.UpdatedAt = u.CreatedAt
+	m.users[u.ID] = u
+	m.userEmails[emailKey] = u.ID
+	return nil
+}
+
+func (m *MemoryStore) GetUser(ctx context.Context, id string) (*models.User, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	u, ok := m.users[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return u, nil
+}
+
+func (m *MemoryStore) GetUserByEmail(ctx context.Context, email string) (*models.User, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	emailKey := strings.ToLower(strings.TrimSpace(email))
+	userID, ok := m.userEmails[emailKey]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	u, ok := m.users[userID]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return u, nil
+}
+
+func (m *MemoryStore) CreateOrganizationMembership(ctx context.Context, mem *models.OrganizationMembership) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	key := mem.OrganizationID + ":" + mem.UserID
+	if _, exists := m.memberships[key]; exists {
+		return fmt.Errorf("%w: user already member of organization", ErrAlreadyExists)
+	}
+	if mem.CreatedAt.IsZero() {
+		mem.CreatedAt = time.Now().UTC()
+	}
+	mem.UpdatedAt = mem.CreatedAt
+	m.memberships[key] = mem
+	return nil
+}
+
+func (m *MemoryStore) GetOrganizationMembership(ctx context.Context, orgID, userID string) (*models.OrganizationMembership, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	key := orgID + ":" + userID
+	mem, ok := m.memberships[key]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return mem, nil
+}
+
+func (m *MemoryStore) ListUserOrganizations(ctx context.Context, userID string) ([]*models.Organization, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	var orgs []*models.Organization
+	for _, mem := range m.memberships {
+		if mem.UserID == userID {
+			if o, ok := m.orgs[mem.OrganizationID]; ok {
+				orgs = append(orgs, o)
+			}
+		}
+	}
+	return orgs, nil
 }
 
 func (m *MemoryStore) CreateOrganization(ctx context.Context, org *models.Organization) error {

@@ -34,6 +34,16 @@ func (m *memoryConfigWriter) Write(_ context.Context, version string, data []byt
 	return nil
 }
 
+type inMemoryTransport struct {
+	handler http.Handler
+}
+
+func (t *inMemoryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	rec := httptest.NewRecorder()
+	t.handler.ServeHTTP(rec, req)
+	return rec.Result(), nil
+}
+
 // TestEndToEnd_AgentToControlPlaneSync executes an end-to-end integration test
 // between a live SecureMesh Control Plane and a running Workload Node Agent.
 func TestEndToEnd_AgentToControlPlaneSync(t *testing.T) {
@@ -46,8 +56,10 @@ func TestEndToEnd_AgentToControlPlaneSync(t *testing.T) {
 
 	logger := telemetry.NewLogger("error", nil)
 	srv := api.NewServer(cfg, store, tm, logger)
-	ts := httptest.NewServer(srv.Handler())
-	defer ts.Close()
+	inMemClient := &http.Client{
+		Transport: &inMemoryTransport{handler: srv.Handler()},
+	}
+	baseURL := "http://securemesh.local"
 
 	// 1. Generate agent JWT credentials
 	agentToken, err := tm.GenerateToken("agent-orders-service", "org-acme-1", models.RoleOrgAdmin, false, 2*time.Hour)
@@ -67,7 +79,7 @@ func TestEndToEnd_AgentToControlPlaneSync(t *testing.T) {
 	// 3. Initialize and launch Workload Node Agent
 	writer := &memoryConfigWriter{}
 	agentCfg := agent.Config{
-		ControlPlaneURL:   ts.URL,
+		ControlPlaneURL:   baseURL,
 		WorkloadID:        "wld-orders-1",
 		OrganizationID:    "org-acme-1",
 		EnvironmentID:     "env-prod-1",
@@ -76,6 +88,7 @@ func TestEndToEnd_AgentToControlPlaneSync(t *testing.T) {
 		HeartbeatInterval: 30 * time.Millisecond,
 		SyncInterval:      30 * time.Millisecond,
 		HTTPTimeout:       2 * time.Second,
+		HTTPClient:        inMemClient,
 	}
 
 	workloadAgent, err := agent.New(agentCfg, nil, nil, writer)
@@ -96,11 +109,11 @@ func TestEndToEnd_AgentToControlPlaneSync(t *testing.T) {
 	deadline := time.Now().Add(3 * time.Second)
 	var lastHbRecorded bool
 	var configSyncRecorded bool
-	client := ts.Client()
+	client := inMemClient
 
 	for time.Now().Before(deadline) {
 		if !lastHbRecorded {
-			req, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/workloads/wld-orders-1", nil)
+			req, _ := http.NewRequest(http.MethodGet, baseURL+"/v1/workloads/wld-orders-1", nil)
 			req.Header.Set("Authorization", "Bearer "+agentToken)
 			resp, err := client.Do(req)
 			if err == nil && resp.StatusCode == http.StatusOK {

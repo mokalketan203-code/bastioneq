@@ -1,10 +1,14 @@
 import { useState, useEffect } from 'react';
 import { 
   Shield, Server, Lock, FileText, AlertTriangle, 
-  CheckCircle, Play, Building, Activity, RefreshCw, X, PlusCircle 
+  CheckCircle, Play, Building, Activity, RefreshCw, X, PlusCircle,
+  LogOut, User as UserIcon, ArrowRight, UserPlus
 } from 'lucide-react';
-import { api, setSessionToken } from './api';
-import { Organization, Environment, Workload, Policy, SecurityEvent, AuditEvent, SimulationResult, PolicyRule } from './types';
+import { api, getSessionToken } from './api';
+import { 
+  Organization, Environment, Workload, Policy, SecurityEvent, 
+  AuditEvent, SimulationResult, PolicyRule, User 
+} from './types';
 
 function isWorkloadOnline(w: Workload): boolean {
   if (!w.last_heartbeat) return false;
@@ -35,6 +39,19 @@ export function App() {
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Sprint 1: User & Authentication State
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [currentUserRole, setCurrentUserRole] = useState<string>('org_admin');
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authFullName, setAuthFullName] = useState('');
+  const [authOrgName, setAuthOrgName] = useState('');
+  const [authPlan, setAuthPlan] = useState<'starter' | 'business' | 'enterprise'>('business');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [isInitializing, setIsInitializing] = useState(true);
 
   // Modals state
   const [isWorkloadModalOpen, setIsWorkloadModalOpen] = useState(false);
@@ -83,47 +100,106 @@ export function App() {
       const ready = await api.checkReady().catch(() => ({ status: 'unavailable', database: 'disconnected' }));
       setHealthStatus(ready.status === 'ready' ? 'System Operational' : 'Degraded');
 
-      // Authenticate as platform admin
-      const token = await api.authenticate('admin-demo', 'org-acme-1', 'org_admin', true);
-      setSessionToken(token);
-
-      // Fetch Orgs
-      let orgs = await api.listOrganizations().catch(() => []);
-      if (orgs.length === 0) {
-        const created = await api.createOrganization({
-          name: 'Acme Payments Corp',
-          slug: 'acme-payments',
-          plan: 'business',
-        });
-        orgs = [created];
+      const token = getSessionToken();
+      if (token) {
+        try {
+          const profile = await api.getMe();
+          setCurrentUser(profile.user);
+          setCurrentUserRole(profile.role);
+          if (profile.organization) {
+            setCurrentOrg(profile.organization);
+            let envs = await api.listEnvironments(profile.organization.id).catch(() => []);
+            if (envs.length > 0) {
+              setCurrentEnv(envs[0]);
+              await refreshData(envs[0].id);
+            }
+          }
+        } catch {
+          api.logout();
+          setCurrentUser(null);
+        }
       }
-      const selectedOrg = orgs[0];
-      setCurrentOrg(selectedOrg);
-
-      // Update token with actual org id if different
-      if (selectedOrg.id !== 'org-acme-1') {
-        const freshToken = await api.authenticate('admin-demo', selectedOrg.id, 'org_admin', true);
-        setSessionToken(freshToken);
-      }
-
-      // Fetch Environments
-      let envs = await api.listEnvironments(selectedOrg.id).catch(() => []);
-      if (envs.length === 0) {
-        const createdEnv = await api.createEnvironment({
-          organization_id: selectedOrg.id,
-          name: 'production-aws',
-          trust_domain: 'prod.acme.securemesh',
-          description: 'Primary production hybrid cloud environment',
-        });
-        envs = [createdEnv];
-      }
-      const selectedEnv = envs[0];
-      setCurrentEnv(selectedEnv);
-
-      await refreshData(selectedEnv.id);
     } catch (err: any) {
       setErrorMsg(`Connection error: ${err.message}. Please verify the SecureMesh control plane is running.`);
+    } finally {
+      setIsInitializing(false);
     }
+  }
+
+  async function handleLogin(e?: React.FormEvent, customEmail?: string, customPassword?: string) {
+    if (e) e.preventDefault();
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const email = customEmail !== undefined ? customEmail : authEmail;
+      const pwd = customPassword !== undefined ? customPassword : authPassword;
+      const res = await api.login({ email, password: pwd });
+      setCurrentUser(res.user);
+      setCurrentUserRole(res.role);
+      if (res.organization) {
+        setCurrentOrg(res.organization);
+        let envs = await api.listEnvironments(res.organization.id).catch(() => []);
+        if (envs.length === 0) {
+          const createdEnv = await api.createEnvironment({
+            organization_id: res.organization.id,
+            name: 'production',
+            trust_domain: `${res.organization.slug}.securemesh`,
+            description: 'Default production environment',
+          }).catch(() => null);
+          if (createdEnv) envs = [createdEnv];
+        }
+        if (envs.length > 0) {
+          setCurrentEnv(envs[0]);
+          await refreshData(envs[0].id);
+        }
+      }
+    } catch (err: any) {
+      setAuthError(err.message || 'Login failed. Please verify credentials.');
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleRegister(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const res = await api.register({
+        email: authEmail,
+        password: authPassword,
+        full_name: authFullName,
+        organization_name: authOrgName || undefined,
+        plan: authPlan,
+      });
+      setCurrentUser(res.user);
+      setCurrentUserRole(res.role);
+      if (res.organization) {
+        setCurrentOrg(res.organization);
+        let envs = await api.listEnvironments(res.organization.id).catch(() => []);
+        if (envs.length > 0) {
+          setCurrentEnv(envs[0]);
+          await refreshData(envs[0].id);
+        }
+      }
+    } catch (err: any) {
+      setAuthError(err.message || 'Registration failed.');
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  function handleLogout() {
+    api.logout();
+    setCurrentUser(null);
+    setCurrentOrg(null);
+    setCurrentEnv(null);
+    setWorkloads([]);
+    setPolicies([]);
+    setSecurityEvents([]);
+    setAuditEvents([]);
+    setAuthEmail('');
+    setAuthPassword('');
   }
 
   async function refreshData(envId: string) {
@@ -311,6 +387,200 @@ export function App() {
     }
   }
 
+  if (isInitializing) {
+    return (
+      <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#030712', color: '#e2e8f0', alignItems: 'center', justifyContent: 'center', fontFamily: 'Inter, sans-serif' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <Shield style={{ color: '#38bdf8', width: '32px', height: '32px' }} />
+          <span style={{ fontSize: '18px', fontWeight: 600 }}>Connecting to SecureMesh Control Plane...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#030712', color: '#e2e8f0', fontFamily: 'Inter, sans-serif', alignItems: 'center', justifyContent: 'center', padding: '24px' }}>
+        <div style={{ width: '100%', maxWidth: '480px', backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '12px', padding: '32px', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)' }}>
+          {/* Logo & Header */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
+            <Shield style={{ color: '#38bdf8', width: '32px', height: '32px' }} />
+            <div>
+              <div style={{ fontSize: '22px', fontWeight: 700, color: '#f8fafc' }}>SecureMesh</div>
+              <div style={{ fontSize: '12px', color: '#94a3b8' }}>Zero-Trust Workload Identity & Policy Platform</div>
+            </div>
+          </div>
+
+          {/* System status pill */}
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', margin: '16px 0 24px', padding: '4px 10px', backgroundColor: '#1e293b', borderRadius: '16px', fontSize: '12px' }}>
+            <div style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: healthStatus.includes('Operational') ? '#22c55e' : '#eab308' }} />
+            <span style={{ color: '#94a3b8' }}>API Status: <strong style={{ color: '#f1f5f9' }}>{healthStatus}</strong></span>
+          </div>
+
+          {/* Tabs */}
+          <div style={{ display: 'flex', borderBottom: '1px solid #334155', marginBottom: '24px' }}>
+            <button
+              onClick={() => { setAuthMode('login'); setAuthError(null); }}
+              style={{ flex: 1, padding: '10px', border: 'none', background: 'none', borderBottom: authMode === 'login' ? '2px solid #38bdf8' : 'none', color: authMode === 'login' ? '#38bdf8' : '#94a3b8', fontWeight: 600, fontSize: '14px', cursor: 'pointer' }}
+            >
+              Sign In
+            </button>
+            <button
+              onClick={() => { setAuthMode('register'); setAuthError(null); }}
+              style={{ flex: 1, padding: '10px', border: 'none', background: 'none', borderBottom: authMode === 'register' ? '2px solid #38bdf8' : 'none', color: authMode === 'register' ? '#38bdf8' : '#94a3b8', fontWeight: 600, fontSize: '14px', cursor: 'pointer' }}
+            >
+              Create Account
+            </button>
+          </div>
+
+          {authError && (
+            <div style={{ padding: '12px', backgroundColor: '#450a0a', border: '1px solid #dc2626', borderRadius: '6px', color: '#fca5a5', marginBottom: '16px', fontSize: '13px' }}>
+              {authError}
+            </div>
+          )}
+
+          {authMode === 'login' ? (
+            <form onSubmit={handleLogin}>
+              <div style={{ marginBottom: '16px' }}>
+                <label style={{ display: 'block', fontSize: '13px', color: '#94a3b8', marginBottom: '6px' }}>Work Email</label>
+                <input
+                  type="email"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="admin@acme.com"
+                  style={{ width: '100%', padding: '10px 12px', backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '6px', color: '#f8fafc', fontSize: '14px', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '20px' }}>
+                <label style={{ display: 'block', fontSize: '13px', color: '#94a3b8', marginBottom: '6px' }}>Password</label>
+                <input
+                  type="password"
+                  required
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="••••••••••••"
+                  style={{ width: '100%', padding: '10px 12px', backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '6px', color: '#f8fafc', fontSize: '14px', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={authLoading}
+                style={{ width: '100%', padding: '12px', backgroundColor: '#0284c7', border: 'none', borderRadius: '6px', color: '#ffffff', fontWeight: 600, fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+              >
+                {authLoading ? 'Signing In...' : 'Sign In to Control Plane'}
+                <ArrowRight style={{ width: '16px', height: '16px' }} />
+              </button>
+
+              {/* Demo Fill */}
+              <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid #1e293b', textAlign: 'center' }}>
+                <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '8px' }}>Development & Quick Demo Access</div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthEmail('admin@acme.com');
+                    setAuthPassword('admin123');
+                    handleLogin(undefined, 'admin@acme.com', 'admin123');
+                  }}
+                  style={{ padding: '8px 14px', backgroundColor: '#1e293b', border: '1px solid #38bdf8', borderRadius: '6px', color: '#38bdf8', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
+                >
+                  ⚡ One-Click Demo Admin Login
+                </button>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={handleRegister}>
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '13px', color: '#94a3b8', marginBottom: '6px' }}>Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={authFullName}
+                  onChange={(e) => setAuthFullName(e.target.value)}
+                  placeholder="Jane Doe"
+                  style={{ width: '100%', padding: '10px 12px', backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '6px', color: '#f8fafc', fontSize: '14px', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '13px', color: '#94a3b8', marginBottom: '6px' }}>Work Email</label>
+                <input
+                  type="email"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="jane@company.com"
+                  style={{ width: '100%', padding: '10px 12px', backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '6px', color: '#f8fafc', fontSize: '14px', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '13px', color: '#94a3b8', marginBottom: '6px' }}>Password (min. 8 characters)</label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="••••••••••••"
+                  style={{ width: '100%', padding: '10px 12px', backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '6px', color: '#f8fafc', fontSize: '14px', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '13px', color: '#94a3b8', marginBottom: '6px' }}>Organization Name</label>
+                <input
+                  type="text"
+                  value={authOrgName}
+                  onChange={(e) => setAuthOrgName(e.target.value)}
+                  placeholder="Acme Financial Corp"
+                  style={{ width: '100%', padding: '10px 12px', backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '6px', color: '#f8fafc', fontSize: '14px', boxSizing: 'border-box' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '20px' }}>
+                <label style={{ display: 'block', fontSize: '13px', color: '#94a3b8', marginBottom: '6px' }}>Initial Subscription Plan</label>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                  {(['starter', 'business', 'enterprise'] as const).map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setAuthPlan(p)}
+                      style={{
+                        padding: '8px',
+                        borderRadius: '6px',
+                        border: authPlan === p ? '1px solid #38bdf8' : '1px solid #334155',
+                        backgroundColor: authPlan === p ? '#1e293b' : 'transparent',
+                        color: authPlan === p ? '#38bdf8' : '#94a3b8',
+                        textTransform: 'capitalize',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={authLoading}
+                style={{ width: '100%', padding: '12px', backgroundColor: '#0284c7', border: 'none', borderRadius: '6px', color: '#ffffff', fontWeight: 600, fontSize: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+              >
+                {authLoading ? 'Creating Account...' : 'Create Organization & Account'}
+                <UserPlus style={{ width: '16px', height: '16px' }} />
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#090d16', color: '#e2e8f0', fontFamily: 'Inter, sans-serif' }}>
       {/* Sidebar Navigation */}
@@ -388,15 +658,27 @@ export function App() {
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <button
-              onClick={() => initApp()}
+              onClick={() => { if (currentEnv) refreshData(currentEnv.id); }}
               style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '6px', border: '1px solid #334155', backgroundColor: '#1e293b', color: '#e2e8f0', fontSize: '13px', cursor: 'pointer' }}
             >
               <RefreshCw style={{ width: '14px', height: '14px' }} />
               Refresh
             </button>
-            <span style={{ fontSize: '12px', padding: '4px 10px', borderRadius: '12px', backgroundColor: '#0284c7', color: '#ffffff', fontWeight: 600 }}>
-              Role: Org Administrator
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '5px 12px', borderRadius: '8px', backgroundColor: '#1e293b', border: '1px solid #334155' }}>
+              <UserIcon style={{ width: '14px', height: '14px', color: '#38bdf8' }} />
+              <span style={{ fontSize: '13px', color: '#f1f5f9', fontWeight: 500 }}>{currentUser.full_name || currentUser.email}</span>
+              <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '10px', backgroundColor: '#0284c7', color: '#ffffff', fontWeight: 600 }}>
+                {currentUserRole}
+              </span>
+            </div>
+            <button
+              onClick={handleLogout}
+              title="Sign Out"
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 12px', borderRadius: '6px', border: '1px solid #7f1d1d', backgroundColor: '#450a0a', color: '#fca5a5', fontSize: '13px', cursor: 'pointer', fontWeight: 500 }}
+            >
+              <LogOut style={{ width: '14px', height: '14px' }} />
+              Sign Out
+            </button>
           </div>
         </header>
 

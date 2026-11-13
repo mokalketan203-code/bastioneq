@@ -554,3 +554,130 @@ func TestAgentEndpoints_HeartbeatAndConfig(t *testing.T) {
 		t.Errorf("Expected 404 Not Found for cross-tenant config request, got %d", rec.Code)
 	}
 }
+
+func TestAuthFlows_RegistrationLoginMe(t *testing.T) {
+	server, _, tm := setupTestServer(t)
+
+	// 1. Validation: password < 8 chars -> 400
+	shortPwdBody := []byte(`{"email":"bob@example.com","password":"short","full_name":"Bob Short"}`)
+	req := httptest.NewRequest(http.MethodPost, "/v1/auth/register", bytes.NewReader(shortPwdBody))
+	rec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 Bad Request for short password, got %d", rec.Code)
+	}
+
+	// 2. Validation: invalid email -> 400
+	badEmailBody := []byte(`{"email":"not-an-email","password":"securepassword123","full_name":"Bad Email"}`)
+	req = httptest.NewRequest(http.MethodPost, "/v1/auth/register", bytes.NewReader(badEmailBody))
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("Expected 400 Bad Request for malformed email, got %d", rec.Code)
+	}
+
+	// 3. Successful Registration
+	regBody := []byte(`{
+		"email": "carol@initech.com",
+		"password": "SuperSecretPassword123!",
+		"full_name": "Carol Danvers",
+		"organization_name": "Initech Systems",
+		"plan": "enterprise"
+	}`)
+	req = httptest.NewRequest(http.MethodPost, "/v1/auth/register", bytes.NewReader(regBody))
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("Expected 201 Created on registration, got %d (body: %s)", rec.Code, rec.Body.String())
+	}
+
+	var regResp map[string]interface{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &regResp); err != nil {
+		t.Fatalf("Failed to parse registration response: %v", err)
+	}
+	token, ok := regResp["access_token"].(string)
+	if !ok || token == "" {
+		t.Fatal("Expected non-empty access_token in registration response")
+	}
+	claims, err := tm.VerifyToken(token)
+	if err != nil {
+		t.Fatalf("Registration returned invalid JWT token: %v", err)
+	}
+	if claims.Role != models.RoleOrgOwner {
+		t.Errorf("Expected role %s, got %s", models.RoleOrgOwner, claims.Role)
+	}
+
+	// 4. Duplicate Registration Rejection -> 409 Conflict
+	req = httptest.NewRequest(http.MethodPost, "/v1/auth/register", bytes.NewReader(regBody))
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("Expected 409 Conflict for duplicate registration, got %d", rec.Code)
+	}
+
+	// 5. Login with seeded demo user (admin@acme.com / admin123)
+	loginAdminBody := []byte(`{"email":"admin@acme.com","password":"admin123"}`)
+	req = httptest.NewRequest(http.MethodPost, "/v1/auth/login", bytes.NewReader(loginAdminBody))
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for demo admin login, got %d (body: %s)", rec.Code, rec.Body.String())
+	}
+
+	// 6. Login with newly registered user
+	loginCarolBody := []byte(`{"email":"carol@initech.com","password":"SuperSecretPassword123!"}`)
+	req = httptest.NewRequest(http.MethodPost, "/v1/auth/login", bytes.NewReader(loginCarolBody))
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for registered user login, got %d (body: %s)", rec.Code, rec.Body.String())
+	}
+
+	// 7. Negative Login: Wrong password -> 401
+	badPwdLogin := []byte(`{"email":"carol@initech.com","password":"WrongPassword!"}`)
+	req = httptest.NewRequest(http.MethodPost, "/v1/auth/login", bytes.NewReader(badPwdLogin))
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("Expected 401 Unauthorized for bad password, got %d", rec.Code)
+	}
+
+	// 8. Negative Login: Unknown user -> 401
+	unknownUserLogin := []byte(`{"email":"ghost@initech.com","password":"AnyPassword123"}`)
+	req = httptest.NewRequest(http.MethodPost, "/v1/auth/login", bytes.NewReader(unknownUserLogin))
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("Expected 401 Unauthorized for unknown user, got %d", rec.Code)
+	}
+
+	// 9. GET /v1/auth/me without token -> 401
+	req = httptest.NewRequest(http.MethodGet, "/v1/auth/me", nil)
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("Expected 401 Unauthorized for /v1/auth/me without token, got %d", rec.Code)
+	}
+
+	// 10. GET /v1/auth/me with valid token -> 200 OK
+	req = httptest.NewRequest(http.MethodGet, "/v1/auth/me", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Expected 200 OK for /v1/auth/me with token, got %d (body: %s)", rec.Code, rec.Body.String())
+	}
+
+	var meResp map[string]interface{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &meResp); err != nil {
+		t.Fatalf("Failed to parse /v1/auth/me response: %v", err)
+	}
+	userObj, ok := meResp["user"].(map[string]interface{})
+	if !ok || userObj["email"] != "carol@initech.com" {
+		t.Fatalf("Expected user email carol@initech.com in /v1/auth/me, got: %v", userObj)
+	}
+	orgObj, ok := meResp["organization"].(map[string]interface{})
+	if !ok || orgObj["name"] != "Initech Systems" {
+		t.Fatalf("Expected organization name Initech Systems in /v1/auth/me, got: %v", orgObj)
+	}
+}

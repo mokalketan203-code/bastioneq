@@ -228,6 +228,34 @@ func (s *PostgresStore) Migrate(ctx context.Context) error {
 				CREATE INDEX IF NOT EXISTS idx_security_events_org_env_time ON security_events(organization_id, environment_id, timestamp DESC);
 			`,
 		},
+		{
+			version: 3,
+			ddl: `
+				CREATE TABLE IF NOT EXISTS users (
+					id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+					email VARCHAR(255) NOT NULL UNIQUE,
+					password_hash VARCHAR(255) NOT NULL,
+					full_name VARCHAR(255) NOT NULL,
+					is_platform_admin BOOLEAN NOT NULL DEFAULT FALSE,
+					status VARCHAR(50) NOT NULL DEFAULT 'active',
+					created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+					updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+				);
+				CREATE INDEX IF NOT EXISTS idx_users_email ON users(LOWER(email));
+
+				CREATE TABLE IF NOT EXISTS organization_memberships (
+					id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+					organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+					user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+					role_id VARCHAR(50) NOT NULL,
+					created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+					updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+					UNIQUE (organization_id, user_id)
+				);
+				CREATE INDEX IF NOT EXISTS idx_org_memberships_user ON organization_memberships(user_id);
+				CREATE INDEX IF NOT EXISTS idx_org_memberships_org ON organization_memberships(organization_id);
+			`,
+		},
 	}
 
 	for _, m := range migrations {
@@ -261,6 +289,148 @@ func (s *PostgresStore) Migrate(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// -------------------------------------------------------------------------------------------------
+// Users & Organization Memberships
+// -------------------------------------------------------------------------------------------------
+
+func (s *PostgresStore) CreateUser(ctx context.Context, u *models.User) error {
+	if u == nil {
+		return ErrInvalidPayload
+	}
+	u.ID = normalizeUUID(u.ID)
+	u.Email = strings.TrimSpace(u.Email)
+	if u.CreatedAt.IsZero() {
+		u.CreatedAt = time.Now().UTC()
+	}
+	u.UpdatedAt = u.CreatedAt
+
+	query := `
+		INSERT INTO users (id, email, password_hash, full_name, is_platform_admin, status, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+	`
+	_, err := s.db.ExecContext(ctx, query,
+		u.ID, u.Email, u.PasswordHash, u.FullName, u.IsPlatformAdmin, u.Status, u.CreatedAt, u.UpdatedAt,
+	)
+	if err != nil {
+		return mapPqError(err, fmt.Sprintf("user email '%s'", u.Email))
+	}
+	return nil
+}
+
+func (s *PostgresStore) GetUser(ctx context.Context, id string) (*models.User, error) {
+	normID := normalizeUUID(id)
+	query := `
+		SELECT id, email, password_hash, full_name, is_platform_admin, status, created_at, updated_at
+		FROM users
+		WHERE id = $1
+	`
+	var u models.User
+	err := s.db.QueryRowContext(ctx, query, normID).Scan(
+		&u.ID, &u.Email, &u.PasswordHash, &u.FullName, &u.IsPlatformAdmin, &u.Status, &u.CreatedAt, &u.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, mapPqError(err, "user")
+	}
+	return &u, nil
+}
+
+func (s *PostgresStore) GetUserByEmail(ctx context.Context, email string) (*models.User, error) {
+	email = strings.TrimSpace(email)
+	query := `
+		SELECT id, email, password_hash, full_name, is_platform_admin, status, created_at, updated_at
+		FROM users
+		WHERE LOWER(email) = LOWER($1)
+	`
+	var u models.User
+	err := s.db.QueryRowContext(ctx, query, email).Scan(
+		&u.ID, &u.Email, &u.PasswordHash, &u.FullName, &u.IsPlatformAdmin, &u.Status, &u.CreatedAt, &u.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, mapPqError(err, "user")
+	}
+	return &u, nil
+}
+
+func (s *PostgresStore) CreateOrganizationMembership(ctx context.Context, m *models.OrganizationMembership) error {
+	if m == nil {
+		return ErrInvalidPayload
+	}
+	m.ID = normalizeUUID(m.ID)
+	m.OrganizationID = normalizeUUID(m.OrganizationID)
+	m.UserID = normalizeUUID(m.UserID)
+	if m.CreatedAt.IsZero() {
+		m.CreatedAt = time.Now().UTC()
+	}
+	m.UpdatedAt = m.CreatedAt
+
+	query := `
+		INSERT INTO organization_memberships (id, organization_id, user_id, role_id, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6)
+	`
+	_, err := s.db.ExecContext(ctx, query,
+		m.ID, m.OrganizationID, m.UserID, m.RoleID, m.CreatedAt, m.UpdatedAt,
+	)
+	if err != nil {
+		return mapPqError(err, "organization membership")
+	}
+	return nil
+}
+
+func (s *PostgresStore) GetOrganizationMembership(ctx context.Context, orgID, userID string) (*models.OrganizationMembership, error) {
+	normOrgID := normalizeUUID(orgID)
+	normUserID := normalizeUUID(userID)
+
+	query := `
+		SELECT id, organization_id, user_id, role_id, created_at, updated_at
+		FROM organization_memberships
+		WHERE organization_id = $1 AND user_id = $2
+	`
+	var m models.OrganizationMembership
+	err := s.db.QueryRowContext(ctx, query, normOrgID, normUserID).Scan(
+		&m.ID, &m.OrganizationID, &m.UserID, &m.RoleID, &m.CreatedAt, &m.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, mapPqError(err, "organization membership")
+	}
+	return &m, nil
+}
+
+func (s *PostgresStore) ListUserOrganizations(ctx context.Context, userID string) ([]*models.Organization, error) {
+	normUserID := normalizeUUID(userID)
+
+	query := `
+		SELECT o.id, o.name, o.slug, o.plan, o.status, o.created_at, o.updated_at
+		FROM organizations o
+		JOIN organization_memberships m ON o.id = m.organization_id
+		WHERE m.user_id = $1
+		ORDER BY o.created_at ASC
+	`
+	rows, err := s.db.QueryContext(ctx, query, normUserID)
+	if err != nil {
+		return nil, mapPqError(err, "list user organizations")
+	}
+	defer rows.Close()
+
+	out := make([]*models.Organization, 0)
+	for rows.Next() {
+		var org models.Organization
+		if err := rows.Scan(&org.ID, &org.Name, &org.Slug, &org.Plan, &org.Status, &org.CreatedAt, &org.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("failed to scan user organization: %w", err)
+		}
+		out = append(out, &org)
+	}
+	return out, rows.Err()
 }
 
 // -------------------------------------------------------------------------------------------------

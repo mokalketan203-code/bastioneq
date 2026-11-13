@@ -1,3 +1,29 @@
+export interface User {
+  id: string;
+  email: string;
+  full_name: string;
+  is_platform_admin: boolean;
+  status: string;
+  created_at: string;
+}
+
+export interface AuthResponse {
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  user: User;
+  organization?: Organization;
+  role: string;
+}
+
+export interface UserProfileResponse {
+  user: User;
+  organization?: Organization;
+  organizations?: Organization[];
+  role: string;
+  is_platform_admin: boolean;
+}
+
 export interface Organization {
   id: string;
   name: string;

@@ -56,6 +56,7 @@ func NewServer(cfg *config.Config, store database.Store, tokenManager *auth.Toke
 
 func (s *Server) registerRoutes(mux *http.ServeMux) {
 	healthH := handlers.NewHealthHandler(s.store)
+	authH := handlers.NewAuthHandler(s.store, s.tokenManager)
 	orgH := handlers.NewOrganizationHandler(s.store)
 	envH := handlers.NewEnvironmentHandler(s.store)
 	workloadH := handlers.NewWorkloadHandler(s.store)
@@ -66,7 +67,11 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/healthz", healthH.Liveness)
 	mux.HandleFunc("/readyz", healthH.Readiness)
 
-	// Public Auth Helper (Issues tokens for development/testing)
+	// Authentication Endpoints
+	mux.HandleFunc("/v1/auth/register", authH.Register)
+	mux.HandleFunc("/v1/auth/login", authH.Login)
+
+	// Public Auth Helper (Issues tokens for development/testing - backward compatibility)
 	mux.HandleFunc("/v1/auth/token", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Only POST allowed")
@@ -103,6 +108,11 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	})
 
 	authMiddleware := middleware.AuthMiddleware(s.tokenManager)
+
+	// User Profile
+	mux.HandleFunc("/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
+		authMiddleware(http.HandlerFunc(authH.Me)).ServeHTTP(w, r)
+	})
 
 	// Organizations
 	mux.HandleFunc("/v1/organizations", func(w http.ResponseWriter, r *http.Request) {

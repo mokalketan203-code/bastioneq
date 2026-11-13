@@ -168,6 +168,16 @@ func TestStop_BeforeStart(t *testing.T) {
 	a.Stop()
 }
 
+type inMemoryTransport struct {
+	handler http.Handler
+}
+
+func (t *inMemoryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	rec := httptest.NewRecorder()
+	t.handler.ServeHTTP(rec, req)
+	return rec.Result(), nil
+}
+
 // TestHeartbeat_SuccessfulAcknowledgement runs the agent against a test HTTP server
 // and verifies that a successful heartbeat updates the agent status correctly.
 func TestHeartbeat_SuccessfulAcknowledgement(t *testing.T) {
@@ -176,7 +186,7 @@ func TestHeartbeat_SuccessfulAcknowledgement(t *testing.T) {
 	var heartbeatCount int64
 	configSyncCount := int64(0)
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/agent/heartbeat":
 			atomic.AddInt64(&heartbeatCount, 1)
@@ -196,15 +206,14 @@ func TestHeartbeat_SuccessfulAcknowledgement(t *testing.T) {
 		default:
 			http.NotFound(w, r)
 		}
-	}))
-	defer srv.Close()
+	})
 
 	log := &testLogger{}
 	writer := &captureWriter{}
 	attester := &stubAttester{spiffeID: "spiffe://test.domain/ns/prod/sa/svc"}
 
 	cfg := agent.Config{
-		ControlPlaneURL:   srv.URL,
+		ControlPlaneURL:   "http://agent-test.local",
 		WorkloadID:        "wld-hb-test",
 		OrganizationID:    "org-1",
 		EnvironmentID:     "env-1",
@@ -213,6 +222,7 @@ func TestHeartbeat_SuccessfulAcknowledgement(t *testing.T) {
 		HeartbeatInterval: 50 * time.Millisecond,
 		SyncInterval:      50 * time.Millisecond,
 		HTTPTimeout:       5 * time.Second,
+		HTTPClient:        &http.Client{Transport: &inMemoryTransport{handler: handler}},
 	}
 
 	a, err := agent.New(cfg, log, attester, writer)
@@ -307,7 +317,7 @@ func TestHeartbeat_ControlPlaneUnreachable(t *testing.T) {
 func TestAttestation_IDMismatch(t *testing.T) {
 	t.Parallel()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/v1/agent/heartbeat":
@@ -315,19 +325,19 @@ func TestAttestation_IDMismatch(t *testing.T) {
 		default:
 			json.NewEncoder(w).Encode(agent.EnvoyConfigResponse{})
 		}
-	}))
-	defer srv.Close()
+	})
 
 	log := &testLogger{}
 
 	cfg := agent.Config{
-		ControlPlaneURL:   srv.URL,
+		ControlPlaneURL:   "http://agent-test.local",
 		WorkloadID:        "wld-mismatch",
 		SPIFFEID:          "spiffe://expected.domain/svc",
 		BearerToken:       "tok",
 		HeartbeatInterval: 1 * time.Hour,
 		SyncInterval:      1 * time.Hour,
 		HTTPTimeout:       5 * time.Second,
+		HTTPClient:        &http.Client{Transport: &inMemoryTransport{handler: handler}},
 	}
 
 	// Attester returns a different ID than the configured one
@@ -353,19 +363,19 @@ func TestAttestation_IDMismatch(t *testing.T) {
 func TestStop_IsIdempotent(t *testing.T) {
 	t.Parallel()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(agent.HeartbeatResponse{Status: "ok"})
-	}))
-	defer srv.Close()
+	})
 
 	cfg := agent.Config{
-		ControlPlaneURL:   srv.URL,
+		ControlPlaneURL:   "http://agent-test.local",
 		WorkloadID:        "wld-idem",
 		BearerToken:       "tok",
 		HeartbeatInterval: 50 * time.Millisecond,
 		SyncInterval:      1 * time.Hour,
 		HTTPTimeout:       5 * time.Second,
+		HTTPClient:        &http.Client{Transport: &inMemoryTransport{handler: handler}},
 	}
 	a, err := agent.New(cfg, nil, &stubAttester{spiffeID: "spiffe://td/svc"}, &captureWriter{})
 	if err != nil {
@@ -401,7 +411,7 @@ func TestConfigDriftDetection(t *testing.T) {
 
 	callCount := int64(0)
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/v1/agent/heartbeat":
@@ -420,16 +430,16 @@ func TestConfigDriftDetection(t *testing.T) {
 				BootstrapYAML: "# initial config",
 			})
 		}
-	}))
-	defer srv.Close()
+	})
 
 	cfg := agent.Config{
-		ControlPlaneURL:   srv.URL,
+		ControlPlaneURL:   "http://agent-test.local",
 		WorkloadID:        fmt.Sprintf("wld-drift-%d", time.Now().UnixNano()),
 		BearerToken:       "tok",
 		HeartbeatInterval: 30 * time.Millisecond,
 		SyncInterval:      1 * time.Hour, // don't overwrite status via sync in this test
 		HTTPTimeout:       5 * time.Second,
+		HTTPClient:        &http.Client{Transport: &inMemoryTransport{handler: handler}},
 	}
 
 	a, err := agent.New(cfg, nil, &stubAttester{spiffeID: "spiffe://td/svc"}, &captureWriter{})

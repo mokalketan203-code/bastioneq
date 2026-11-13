@@ -348,4 +348,52 @@ func TestPostgres_LiveIntegrationSuite(t *testing.T) {
 	if err != nil || len(reloadedPol.Rules) == 0 {
 		t.Fatalf("Failed to retrieve Policy A rules after reconnect: %v", err)
 	}
+
+	// 11. User and Organization Membership Lifecycle in Postgres
+	testUser := &models.User{
+		ID:              "usr-pg-test-1",
+		Email:           "pg-user@example.com",
+		PasswordHash:    "dummy-salt:dummy-hash",
+		FullName:        "Postgres Test User",
+		IsPlatformAdmin: false,
+		Status:          "active",
+	}
+	if err := reconnectedStore.CreateUser(ctx, testUser); err != nil {
+		t.Fatalf("Failed to create user in Postgres: %v", err)
+	}
+
+	// Duplicate email should return ErrAlreadyExists
+	if err := reconnectedStore.CreateUser(ctx, testUser); !errors.Is(err, ErrAlreadyExists) {
+		t.Fatalf("Expected ErrAlreadyExists on duplicate email, got: %v", err)
+	}
+
+	fetchedUser, err := reconnectedStore.GetUser(ctx, testUser.ID)
+	if err != nil || fetchedUser.Email != testUser.Email {
+		t.Fatalf("Failed to get user by ID: %v", err)
+	}
+
+	fetchedByEmail, err := reconnectedStore.GetUserByEmail(ctx, "PG-USER@EXAMPLE.COM") // test case insensitivity
+	if err != nil || fetchedByEmail.ID != testUser.ID {
+		t.Fatalf("Failed to get user by email case-insensitively: %v", err)
+	}
+
+	membership := &models.OrganizationMembership{
+		ID:             "mem-pg-test-1",
+		OrganizationID: orgA.ID,
+		UserID:         testUser.ID,
+		RoleID:         models.RoleOrgAdmin,
+	}
+	if err := reconnectedStore.CreateOrganizationMembership(ctx, membership); err != nil {
+		t.Fatalf("Failed to create membership in Postgres: %v", err)
+	}
+
+	fetchedMembership, err := reconnectedStore.GetOrganizationMembership(ctx, orgA.ID, testUser.ID)
+	if err != nil || fetchedMembership.RoleID != models.RoleOrgAdmin {
+		t.Fatalf("Failed to get organization membership: %v", err)
+	}
+
+	userOrgs, err := reconnectedStore.ListUserOrganizations(ctx, testUser.ID)
+	if err != nil || len(userOrgs) != 1 || userOrgs[0].ID != orgA.ID {
+		t.Fatalf("Expected 1 organization for user, got: %v (len %d)", err, len(userOrgs))
+	}
 }

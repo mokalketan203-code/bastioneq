@@ -56,6 +56,9 @@ type Config struct {
 
 	// HTTPTimeout is the timeout for individual HTTP calls to the control plane.
 	HTTPTimeout time.Duration
+
+	// HTTPClient allows injecting a custom *http.Client (useful for testing with httptest.Server or custom transports).
+	HTTPClient *http.Client
 }
 
 // DefaultConfig returns a Config with sensible production-safe defaults.
@@ -184,11 +187,16 @@ func New(cfg Config, logger Logger, attester Attester, configWriter ConfigWriter
 		configWriter = &fileConfigWriter{path: cfg.EnvoyConfigPath}
 	}
 
-	return &Agent{
-		cfg: cfg,
-		client: &http.Client{
+	httpClient := cfg.HTTPClient
+	if httpClient == nil {
+		httpClient = &http.Client{
 			Timeout: cfg.HTTPTimeout,
-		},
+		}
+	}
+
+	return &Agent{
+		cfg:          cfg,
+		client:       httpClient,
 		logger:       logger,
 		attester:     attester,
 		configWriter: configWriter,

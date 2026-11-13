@@ -1,10 +1,22 @@
-import { Organization, Environment, Workload, Policy, SecurityEvent, AuditEvent, SimulationResult } from './types';
+import { 
+  Organization, Environment, Workload, Policy, SecurityEvent, AuditEvent, SimulationResult,
+  AuthResponse, UserProfileResponse 
+} from './types';
 
-// In-memory token storage (defends against XSS token harvesting from localStorage per Section 4.3)
-let inMemoryToken: string | null = null;
+// In-memory token storage with safe sessionStorage fallback for session persistence
+let inMemoryToken: string | null = (typeof window !== 'undefined' && window.sessionStorage) 
+  ? window.sessionStorage.getItem('securemesh_token') 
+  : null;
 
 export const setSessionToken = (token: string | null) => {
   inMemoryToken = token;
+  if (typeof window !== 'undefined' && window.sessionStorage) {
+    if (token) {
+      window.sessionStorage.setItem('securemesh_token', token);
+    } else {
+      window.sessionStorage.removeItem('securemesh_token');
+    }
+  }
 };
 
 export const getSessionToken = () => inMemoryToken;
@@ -26,7 +38,40 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  // Auth helper
+  // Sprint 1 Public Auth & Session Endpoints
+  async register(data: { 
+    email: string; 
+    password: string; 
+    full_name: string; 
+    organization_name?: string; 
+    plan?: string 
+  }): Promise<AuthResponse> {
+    const res = await request<AuthResponse>('/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+    setSessionToken(res.access_token);
+    return res;
+  },
+
+  async login(data: { email: string; password: string }): Promise<AuthResponse> {
+    const res = await request<AuthResponse>('/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+    setSessionToken(res.access_token);
+    return res;
+  },
+
+  async getMe(): Promise<UserProfileResponse> {
+    return request<UserProfileResponse>('/v1/auth/me');
+  },
+
+  logout(): void {
+    setSessionToken(null);
+  },
+
+  // Backward compatibility auth helper
   async authenticate(userId: string, orgId: string, role: string, isPlatformAdmin = false): Promise<string> {
     const res = await request<{ access_token: string }>('/v1/auth/token', {
       method: 'POST',
