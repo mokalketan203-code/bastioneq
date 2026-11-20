@@ -256,6 +256,26 @@ func (s *PostgresStore) Migrate(ctx context.Context) error {
 				CREATE INDEX IF NOT EXISTS idx_org_memberships_org ON organization_memberships(organization_id);
 			`,
 		},
+		{
+			version: 4,
+			ddl: `
+				CREATE TABLE IF NOT EXISTS invitations (
+					id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+					organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+					email VARCHAR(255) NOT NULL,
+					role_id VARCHAR(50) NOT NULL,
+					token VARCHAR(255) NOT NULL UNIQUE,
+					invited_by UUID REFERENCES users(id) ON DELETE SET NULL,
+					status VARCHAR(50) NOT NULL DEFAULT 'pending',
+					expires_at TIMESTAMPTZ NOT NULL,
+					created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+					updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+				);
+				CREATE INDEX IF NOT EXISTS idx_invitations_org ON invitations(organization_id);
+				CREATE INDEX IF NOT EXISTS idx_invitations_token ON invitations(token);
+				CREATE INDEX IF NOT EXISTS idx_invitations_email ON invitations(LOWER(email));
+			`,
+		},
 	}
 
 	for _, m := range migrations {
@@ -431,6 +451,200 @@ func (s *PostgresStore) ListUserOrganizations(ctx context.Context, userID string
 		out = append(out, &org)
 	}
 	return out, rows.Err()
+}
+
+func (s *PostgresStore) ListOrganizationMembers(ctx context.Context, orgID string) ([]*models.OrganizationMemberDetails, error) {
+	normOrgID := normalizeUUID(orgID)
+	query := `
+		SELECT m.id, m.organization_id, m.user_id, u.email, u.full_name, m.role_id, u.status, m.created_at
+		FROM organization_memberships m
+		JOIN users u ON m.user_id = u.id
+		WHERE m.organization_id = $1
+		ORDER BY m.created_at ASC
+	`
+	rows, err := s.db.QueryContext(ctx, query, normOrgID)
+	if err != nil {
+		return nil, mapPqError(err, "list organization members")
+	}
+	defer rows.Close()
+
+	out := make([]*models.OrganizationMemberDetails, 0)
+	for rows.Next() {
+		var mem models.OrganizationMemberDetails
+		if err := rows.Scan(&mem.ID, &mem.OrganizationID, &mem.UserID, &mem.Email, &mem.FullName, &mem.RoleID, &mem.Status, &mem.JoinedAt); err != nil {
+			return nil, fmt.Errorf("failed to scan organization member: %w", err)
+		}
+		out = append(out, &mem)
+	}
+	return out, rows.Err()
+}
+
+func (s *PostgresStore) UpdateOrganizationMembershipRole(ctx context.Context, orgID, userID, newRole string) error {
+	normOrgID := normalizeUUID(orgID)
+	normUserID := normalizeUUID(userID)
+
+	query := `
+		UPDATE organization_memberships
+		SET role_id = $1, updated_at = NOW()
+		WHERE organization_id = $2 AND user_id = $3
+	`
+	res, err := s.db.ExecContext(ctx, query, newRole, normOrgID, normUserID)
+	if err != nil {
+		return mapPqError(err, "update organization membership role")
+	}
+	rowsAffected, _ := res.RowsAffected()
+	if rowsAffected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *PostgresStore) DeleteOrganizationMembership(ctx context.Context, orgID, userID string) error {
+	normOrgID := normalizeUUID(orgID)
+	normUserID := normalizeUUID(userID)
+
+	query := `
+		DELETE FROM organization_memberships
+		WHERE organization_id = $1 AND user_id = $2
+	`
+	res, err := s.db.ExecContext(ctx, query, normOrgID, normUserID)
+	if err != nil {
+		return mapPqError(err, "delete organization membership")
+	}
+	rowsAffected, _ := res.RowsAffected()
+	if rowsAffected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *PostgresStore) CreateInvitation(ctx context.Context, inv *models.Invitation) error {
+	if inv == nil {
+		return ErrInvalidPayload
+	}
+	inv.ID = normalizeUUID(inv.ID)
+	inv.OrganizationID = normalizeUUID(inv.OrganizationID)
+	if inv.InvitedBy != "" {
+		inv.InvitedBy = normalizeUUID(inv.InvitedBy)
+	}
+	if inv.CreatedAt.IsZero() {
+		inv.CreatedAt = time.Now().UTC()
+	}
+	inv.UpdatedAt = inv.CreatedAt
+
+	var invitedByVal interface{}
+	if inv.InvitedBy != "" {
+		invitedByVal = inv.InvitedBy
+	}
+
+	query := `
+		INSERT INTO invitations (id, organization_id, email, role_id, token, invited_by, status, expires_at, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+	`
+	_, err := s.db.ExecContext(ctx, query,
+		inv.ID, inv.OrganizationID, strings.ToLower(strings.TrimSpace(inv.Email)), inv.RoleID, inv.Token, invitedByVal, inv.Status, inv.ExpiresAt, inv.CreatedAt, inv.UpdatedAt,
+	)
+	if err != nil {
+		return mapPqError(err, "invitation")
+	}
+	return nil
+}
+
+func (s *PostgresStore) GetInvitation(ctx context.Context, orgID, id string) (*models.Invitation, error) {
+	normOrgID := normalizeUUID(orgID)
+	normID := normalizeUUID(id)
+
+	query := `
+		SELECT id, organization_id, email, role_id, token, COALESCE(invited_by::text, ''), status, expires_at, created_at, updated_at
+		FROM invitations
+		WHERE organization_id = $1 AND id = $2
+	`
+	var inv models.Invitation
+	err := s.db.QueryRowContext(ctx, query, normOrgID, normID).Scan(
+		&inv.ID, &inv.OrganizationID, &inv.Email, &inv.RoleID, &inv.Token, &inv.InvitedBy, &inv.Status, &inv.ExpiresAt, &inv.CreatedAt, &inv.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, mapPqError(err, "invitation")
+	}
+	return &inv, nil
+}
+
+func (s *PostgresStore) GetInvitationByToken(ctx context.Context, token string) (*models.Invitation, error) {
+	query := `
+		SELECT id, organization_id, email, role_id, token, COALESCE(invited_by::text, ''), status, expires_at, created_at, updated_at
+		FROM invitations
+		WHERE token = $1
+	`
+	var inv models.Invitation
+	err := s.db.QueryRowContext(ctx, query, token).Scan(
+		&inv.ID, &inv.OrganizationID, &inv.Email, &inv.RoleID, &inv.Token, &inv.InvitedBy, &inv.Status, &inv.ExpiresAt, &inv.CreatedAt, &inv.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, mapPqError(err, "invitation")
+	}
+	return &inv, nil
+}
+
+func (s *PostgresStore) ListOrganizationInvitations(ctx context.Context, orgID string) ([]*models.Invitation, error) {
+	normOrgID := normalizeUUID(orgID)
+	query := `
+		SELECT id, organization_id, email, role_id, token, COALESCE(invited_by::text, ''), status, expires_at, created_at, updated_at
+		FROM invitations
+		WHERE organization_id = $1
+		ORDER BY created_at DESC
+	`
+	rows, err := s.db.QueryContext(ctx, query, normOrgID)
+	if err != nil {
+		return nil, mapPqError(err, "list invitations")
+	}
+	defer rows.Close()
+
+	out := make([]*models.Invitation, 0)
+	for rows.Next() {
+		var inv models.Invitation
+		if err := rows.Scan(&inv.ID, &inv.OrganizationID, &inv.Email, &inv.RoleID, &inv.Token, &inv.InvitedBy, &inv.Status, &inv.ExpiresAt, &inv.CreatedAt, &inv.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("failed to scan invitation: %w", err)
+		}
+		out = append(out, &inv)
+	}
+	return out, rows.Err()
+}
+
+func (s *PostgresStore) UpdateInvitation(ctx context.Context, inv *models.Invitation) error {
+	if inv == nil {
+		return ErrInvalidPayload
+	}
+	inv.ID = normalizeUUID(inv.ID)
+	inv.OrganizationID = normalizeUUID(inv.OrganizationID)
+	inv.UpdatedAt = time.Now().UTC()
+
+	var invitedByVal interface{}
+	if inv.InvitedBy != "" {
+		invitedByVal = normalizeUUID(inv.InvitedBy)
+	}
+
+	query := `
+		UPDATE invitations
+		SET email = $1, role_id = $2, token = $3, invited_by = $4, status = $5, expires_at = $6, updated_at = $7
+		WHERE id = $8 AND organization_id = $9
+	`
+	res, err := s.db.ExecContext(ctx, query,
+		strings.ToLower(strings.TrimSpace(inv.Email)), inv.RoleID, inv.Token, invitedByVal, inv.Status, inv.ExpiresAt, inv.UpdatedAt, inv.ID, inv.OrganizationID,
+	)
+	if err != nil {
+		return mapPqError(err, "update invitation")
+	}
+	rowsAffected, _ := res.RowsAffected()
+	if rowsAffected == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // -------------------------------------------------------------------------------------------------

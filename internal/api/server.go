@@ -57,7 +57,7 @@ func NewServer(cfg *config.Config, store database.Store, tokenManager *auth.Toke
 func (s *Server) registerRoutes(mux *http.ServeMux) {
 	healthH := handlers.NewHealthHandler(s.store)
 	authH := handlers.NewAuthHandler(s.store, s.tokenManager)
-	orgH := handlers.NewOrganizationHandler(s.store)
+	orgH := handlers.NewOrganizationHandler(s.store, s.tokenManager)
 	envH := handlers.NewEnvironmentHandler(s.store)
 	workloadH := handlers.NewWorkloadHandler(s.store)
 	policyH := handlers.NewPolicyHandler(s.store)
@@ -131,18 +131,142 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	})
 
 	mux.HandleFunc("/v1/organizations/", func(w http.ResponseWriter, r *http.Request) {
-		orgID := strings.TrimPrefix(r.URL.Path, "/v1/organizations/")
-		if orgID == "" || strings.Contains(orgID, "/") {
-			handlers.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Endpoint not found")
+		path := strings.TrimPrefix(r.URL.Path, "/v1/organizations/")
+		parts := strings.Split(path, "/")
+		if len(parts) == 0 || parts[0] == "" {
+			handlers.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Organization not found")
 			return
 		}
-		if r.Method != http.MethodGet {
-			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+		orgID := parts[0]
+
+		// 1. /v1/organizations/{orgID}
+		if len(parts) == 1 {
+			if r.Method != http.MethodGet {
+				handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+				return
+			}
+			authMiddleware(middleware.RequirePermission(auth.PermOrgRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				orgH.GetOrganization(w, r, orgID)
+			}))).ServeHTTP(w, r)
 			return
 		}
-		authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			orgH.GetOrganization(w, r, orgID)
-		})).ServeHTTP(w, r)
+
+		// 2. /v1/organizations/{orgID}/members...
+		if parts[1] == "members" {
+			if len(parts) == 2 {
+				// GET /v1/organizations/{orgID}/members
+				if r.Method != http.MethodGet {
+					handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+					return
+				}
+				authMiddleware(middleware.RequirePermission(auth.PermOrgRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					orgH.ListMembers(w, r, orgID)
+				}))).ServeHTTP(w, r)
+				return
+			}
+			if len(parts) == 3 {
+				// DELETE /v1/organizations/{orgID}/members/{userID}
+				targetUserID := parts[2]
+				if r.Method != http.MethodDelete {
+					handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+					return
+				}
+				authMiddleware(middleware.RequirePermission(auth.PermOrgWrite)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					orgH.RemoveMember(w, r, orgID, targetUserID)
+				}))).ServeHTTP(w, r)
+				return
+			}
+			if len(parts) == 4 && parts[3] == "role" {
+				// PUT /v1/organizations/{orgID}/members/{userID}/role
+				targetUserID := parts[2]
+				if r.Method != http.MethodPut && r.Method != http.MethodPatch {
+					handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+					return
+				}
+				authMiddleware(middleware.RequirePermission(auth.PermOrgWrite)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					orgH.UpdateMemberRole(w, r, orgID, targetUserID)
+				}))).ServeHTTP(w, r)
+				return
+			}
+		}
+
+		// 3. /v1/organizations/{orgID}/invitations...
+		if parts[1] == "invitations" {
+			if len(parts) == 2 {
+				switch r.Method {
+				case http.MethodGet:
+					authMiddleware(middleware.RequirePermission(auth.PermOrgRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						orgH.ListInvitations(w, r, orgID)
+					}))).ServeHTTP(w, r)
+				case http.MethodPost:
+					authMiddleware(middleware.RequirePermission(auth.PermOrgWrite)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						orgH.CreateInvitation(w, r, orgID)
+					}))).ServeHTTP(w, r)
+				default:
+					handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+				}
+				return
+			}
+			if len(parts) == 3 {
+				// DELETE /v1/organizations/{orgID}/invitations/{invID}
+				invID := parts[2]
+				if r.Method != http.MethodDelete && r.Method != http.MethodPost {
+					handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+					return
+				}
+				authMiddleware(middleware.RequirePermission(auth.PermOrgWrite)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					orgH.RevokeInvitation(w, r, orgID, invID)
+				}))).ServeHTTP(w, r)
+				return
+			}
+		}
+
+		handlers.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Endpoint not found")
+	})
+
+	// Organization alias (/v1/orgs/ -> /v1/organizations/)
+	mux.HandleFunc("/v1/orgs/", func(w http.ResponseWriter, r *http.Request) {
+		r.URL.Path = strings.Replace(r.URL.Path, "/v1/orgs/", "/v1/organizations/", 1)
+		mux.ServeHTTP(w, r)
+	})
+
+	// Invitations (Public acceptance / landing)
+	mux.HandleFunc("/v1/invitations/", func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, "/v1/invitations/")
+		parts := strings.Split(path, "/")
+		if len(parts) == 0 || parts[0] == "" {
+			handlers.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Invitation not found")
+			return
+		}
+		token := parts[0]
+
+		if len(parts) == 1 {
+			// GET /v1/invitations/{token}
+			if r.Method != http.MethodGet {
+				handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+				return
+			}
+			orgH.GetInvitationByToken(w, r, token)
+			return
+		}
+
+		if len(parts) == 2 && parts[1] == "accept" {
+			// POST /v1/invitations/{token}/accept
+			if r.Method != http.MethodPost {
+				handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+				return
+			}
+			if r.Header.Get("Authorization") != "" {
+				authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					orgH.AcceptInvitation(w, r, token)
+				})).ServeHTTP(w, r)
+			} else {
+				orgH.AcceptInvitation(w, r, token)
+			}
+			return
+		}
+
+		handlers.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Endpoint not found")
 	})
 
 	// Environments

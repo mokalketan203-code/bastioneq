@@ -33,6 +33,16 @@ type Store interface {
 	CreateOrganizationMembership(ctx context.Context, m *models.OrganizationMembership) error
 	GetOrganizationMembership(ctx context.Context, orgID, userID string) (*models.OrganizationMembership, error)
 	ListUserOrganizations(ctx context.Context, userID string) ([]*models.Organization, error)
+	ListOrganizationMembers(ctx context.Context, orgID string) ([]*models.OrganizationMemberDetails, error)
+	UpdateOrganizationMembershipRole(ctx context.Context, orgID, userID, newRole string) error
+	DeleteOrganizationMembership(ctx context.Context, orgID, userID string) error
+
+	// Invitations
+	CreateInvitation(ctx context.Context, inv *models.Invitation) error
+	GetInvitation(ctx context.Context, orgID, id string) (*models.Invitation, error)
+	GetInvitationByToken(ctx context.Context, token string) (*models.Invitation, error)
+	ListOrganizationInvitations(ctx context.Context, orgID string) ([]*models.Invitation, error)
+	UpdateInvitation(ctx context.Context, inv *models.Invitation) error
 
 	// Organizations
 	CreateOrganization(ctx context.Context, org *models.Organization) error
@@ -82,27 +92,31 @@ type MemoryStore struct {
 	policies       map[string]*models.Policy
 	policyVersions map[string][]*models.PolicyVersion
 	deployments    map[string]*models.PolicyDeployment
-	auditLogs      []*models.AuditEvent
-	securityEvents []*models.SecurityEvent
-	healthy        bool
+	auditLogs        []*models.AuditEvent
+	securityEvents   []*models.SecurityEvent
+	invitations      map[string]*models.Invitation
+	invitationTokens map[string]string // token -> invitation ID
+	healthy          bool
 }
 
 // NewMemoryStore creates a clean in-memory store initialized with baseline bootstrap data.
 func NewMemoryStore() *MemoryStore {
 	store := &MemoryStore{
-		users:          make(map[string]*models.User),
-		userEmails:     make(map[string]string),
-		memberships:    make(map[string]*models.OrganizationMembership),
-		orgs:           make(map[string]*models.Organization),
-		orgSlugs:       make(map[string]string),
-		envs:           make(map[string]*models.Environment),
-		workloads:      make(map[string]*models.Workload),
-		policies:       make(map[string]*models.Policy),
-		policyVersions: make(map[string][]*models.PolicyVersion),
-		deployments:    make(map[string]*models.PolicyDeployment),
-		auditLogs:      make([]*models.AuditEvent, 0),
-		securityEvents: make([]*models.SecurityEvent, 0),
-		healthy:        true,
+		users:            make(map[string]*models.User),
+		userEmails:       make(map[string]string),
+		memberships:      make(map[string]*models.OrganizationMembership),
+		orgs:             make(map[string]*models.Organization),
+		orgSlugs:         make(map[string]string),
+		envs:             make(map[string]*models.Environment),
+		workloads:        make(map[string]*models.Workload),
+		policies:         make(map[string]*models.Policy),
+		policyVersions:   make(map[string][]*models.PolicyVersion),
+		deployments:      make(map[string]*models.PolicyDeployment),
+		auditLogs:        make([]*models.AuditEvent, 0),
+		securityEvents:   make([]*models.SecurityEvent, 0),
+		invitations:      make(map[string]*models.Invitation),
+		invitationTokens: make(map[string]string),
+		healthy:          true,
 	}
 	store.SeedDefaults()
 	return store
@@ -389,6 +403,129 @@ func (m *MemoryStore) ListUserOrganizations(ctx context.Context, userID string) 
 		}
 	}
 	return orgs, nil
+}
+
+func (m *MemoryStore) ListOrganizationMembers(ctx context.Context, orgID string) ([]*models.OrganizationMemberDetails, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	var list []*models.OrganizationMemberDetails
+	for _, mem := range m.memberships {
+		if mem.OrganizationID == orgID {
+			u, ok := m.users[mem.UserID]
+			if !ok {
+				continue
+			}
+			list = append(list, &models.OrganizationMemberDetails{
+				ID:             mem.ID,
+				OrganizationID: mem.OrganizationID,
+				UserID:         mem.UserID,
+				Email:          u.Email,
+				FullName:       u.FullName,
+				RoleID:         mem.RoleID,
+				Status:         u.Status,
+				JoinedAt:       mem.CreatedAt,
+			})
+		}
+	}
+	return list, nil
+}
+
+func (m *MemoryStore) UpdateOrganizationMembershipRole(ctx context.Context, orgID, userID, newRole string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	key := orgID + ":" + userID
+	mem, ok := m.memberships[key]
+	if !ok {
+		return ErrNotFound
+	}
+	mem.RoleID = newRole
+	mem.UpdatedAt = time.Now().UTC()
+	return nil
+}
+
+func (m *MemoryStore) DeleteOrganizationMembership(ctx context.Context, orgID, userID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	key := orgID + ":" + userID
+	if _, ok := m.memberships[key]; !ok {
+		return ErrNotFound
+	}
+	delete(m.memberships, key)
+	return nil
+}
+
+func (m *MemoryStore) CreateInvitation(ctx context.Context, inv *models.Invitation) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if _, exists := m.invitations[inv.ID]; exists {
+		return ErrAlreadyExists
+	}
+	if _, exists := m.invitationTokens[inv.Token]; exists {
+		return ErrAlreadyExists
+	}
+	if inv.CreatedAt.IsZero() {
+		inv.CreatedAt = time.Now().UTC()
+	}
+	inv.UpdatedAt = inv.CreatedAt
+	m.invitations[inv.ID] = inv
+	m.invitationTokens[inv.Token] = inv.ID
+	return nil
+}
+
+func (m *MemoryStore) GetInvitation(ctx context.Context, orgID, id string) (*models.Invitation, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	inv, ok := m.invitations[id]
+	if !ok || inv.OrganizationID != orgID {
+		return nil, ErrNotFound
+	}
+	return inv, nil
+}
+
+func (m *MemoryStore) GetInvitationByToken(ctx context.Context, token string) (*models.Invitation, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	id, ok := m.invitationTokens[token]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	inv, ok := m.invitations[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return inv, nil
+}
+
+func (m *MemoryStore) ListOrganizationInvitations(ctx context.Context, orgID string) ([]*models.Invitation, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	var list []*models.Invitation
+	for _, inv := range m.invitations {
+		if inv.OrganizationID == orgID {
+			list = append(list, inv)
+		}
+	}
+	return list, nil
+}
+
+func (m *MemoryStore) UpdateInvitation(ctx context.Context, inv *models.Invitation) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	existing, ok := m.invitations[inv.ID]
+	if !ok {
+		return ErrNotFound
+	}
+	inv.UpdatedAt = time.Now().UTC()
+	*existing = *inv
+	return nil
 }
 
 func (m *MemoryStore) CreateOrganization(ctx context.Context, org *models.Organization) error {

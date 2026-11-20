@@ -2,12 +2,12 @@ import { useState, useEffect } from 'react';
 import { 
   Shield, Server, Lock, FileText, AlertTriangle, 
   CheckCircle, Play, Building, Activity, RefreshCw, X, PlusCircle,
-  LogOut, User as UserIcon, ArrowRight, UserPlus
+  LogOut, User as UserIcon, ArrowRight, UserPlus, Users, Mail, Trash2, Copy, Check
 } from 'lucide-react';
 import { api, getSessionToken } from './api';
 import { 
   Organization, Environment, Workload, Policy, SecurityEvent, 
-  AuditEvent, SimulationResult, PolicyRule, User 
+  AuditEvent, SimulationResult, PolicyRule, User, OrganizationMember, Invitation 
 } from './types';
 
 function isWorkloadOnline(w: Workload): boolean {
@@ -29,7 +29,7 @@ function formatHeartbeat(w: Workload): string {
 }
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<'overview' | 'workloads' | 'policies' | 'simulator' | 'security' | 'audit' | 'licensing'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'workloads' | 'policies' | 'simulator' | 'team' | 'security' | 'audit' | 'licensing'>('overview');
   const [healthStatus, setHealthStatus] = useState<string>('Checking...');
   const [currentOrg, setCurrentOrg] = useState<Organization | null>(null);
   const [currentEnv, setCurrentEnv] = useState<Environment | null>(null);
@@ -52,6 +52,16 @@ export function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [isInitializing, setIsInitializing] = useState(true);
+
+  // Sprint 3: Team Members & Invitations State
+  const [members, setMembers] = useState<OrganizationMember[]>([]);
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState('security_admin');
+  const [inviteLoading, setInviteLoading] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [copiedToken, setCopiedToken] = useState<string | null>(null);
 
   // Modals state
   const [isWorkloadModalOpen, setIsWorkloadModalOpen] = useState(false);
@@ -86,6 +96,76 @@ export function App() {
   const canWriteWorkloads = ['platform_admin', 'org_owner', 'org_admin', 'security_admin', 'automation_client'].includes(currentUserRole);
   const canWritePolicies = ['platform_admin', 'org_owner', 'org_admin', 'security_admin'].includes(currentUserRole);
   const canDeployPolicies = ['platform_admin', 'org_owner', 'org_admin', 'policy_approver'].includes(currentUserRole);
+  const canManageTeam = ['platform_admin', 'org_owner', 'org_admin'].includes(currentUserRole);
+
+  async function handleCreateInvite(e: React.FormEvent) {
+    e.preventDefault();
+    if (!currentOrg) return;
+    setInviteLoading(true);
+    setInviteError(null);
+    try {
+      const inv = await api.createInvitation(currentOrg.id, {
+        email: inviteEmail,
+        role_id: inviteRole,
+      });
+      setInvitations([inv, ...invitations]);
+      setIsInviteModalOpen(false);
+      setInviteEmail('');
+      setSuccessMsg(`Invitation dispatched to ${inv.email} as ${inv.role_id}`);
+      setTimeout(() => setSuccessMsg(null), 4000);
+      if (currentEnv) refreshData(currentEnv.id, currentOrg.id);
+    } catch (err: any) {
+      setInviteError(err.message || 'Failed to create invitation');
+    } finally {
+      setInviteLoading(false);
+    }
+  }
+
+  async function handleRevokeInvite(invId: string) {
+    if (!currentOrg) return;
+    try {
+      await api.revokeInvitation(currentOrg.id, invId);
+      setInvitations(invitations.map(i => i.id === invId ? { ...i, status: 'revoked' } : i));
+      setSuccessMsg('Invitation revoked successfully');
+      setTimeout(() => setSuccessMsg(null), 4000);
+    } catch (err: any) {
+      setErrorMsg(`Failed to revoke invitation: ${err.message}`);
+    }
+  }
+
+  async function handleUpdateMemberRole(userId: string, newRole: string) {
+    if (!currentOrg) return;
+    try {
+      setErrorMsg(null);
+      await api.updateMemberRole(currentOrg.id, userId, newRole);
+      setMembers(members.map(m => m.user_id === userId ? { ...m, role_id: newRole } : m));
+      setSuccessMsg(`Updated member role to ${newRole}`);
+      setTimeout(() => setSuccessMsg(null), 4000);
+    } catch (err: any) {
+      setErrorMsg(`Failed to update member role: ${err.message}`);
+    }
+  }
+
+  async function handleRemoveMember(userId: string, memberEmail: string) {
+    if (!currentOrg) return;
+    if (!confirm(`Are you sure you want to remove ${memberEmail} from this organization?`)) return;
+    try {
+      setErrorMsg(null);
+      await api.removeMember(currentOrg.id, userId);
+      setMembers(members.filter(m => m.user_id !== userId));
+      setSuccessMsg(`Removed ${memberEmail} from organization`);
+      setTimeout(() => setSuccessMsg(null), 4000);
+    } catch (err: any) {
+      setErrorMsg(`Failed to remove member: ${err.message}`);
+    }
+  }
+
+  function handleCopyInviteLink(token: string) {
+    const inviteUrl = `${window.location.origin}/invite/${token}`;
+    navigator.clipboard.writeText(inviteUrl);
+    setCopiedToken(token);
+    setTimeout(() => setCopiedToken(null), 2500);
+  }
 
   async function handleSwitchRole(targetRole: string) {
     try {
@@ -216,22 +296,29 @@ export function App() {
     setPolicies([]);
     setSecurityEvents([]);
     setAuditEvents([]);
+    setMembers([]);
+    setInvitations([]);
     setAuthEmail('');
     setAuthPassword('');
   }
 
-  async function refreshData(envId: string) {
+  async function refreshData(envId: string, orgId?: string) {
     try {
-      const [wList, pList, sEvents, aEvents] = await Promise.all([
+      const activeOrgId = orgId || currentOrg?.id;
+      const [wList, pList, sEvents, aEvents, mList, iList] = await Promise.all([
         api.listWorkloads(envId).catch(() => []),
         api.listPolicies(envId).catch(() => []),
         api.listSecurityEvents(envId).catch(() => []),
         api.listAuditEvents().catch(() => []),
+        activeOrgId ? api.listMembers(activeOrgId).catch(() => []) : Promise.resolve([]),
+        activeOrgId ? api.listInvitations(activeOrgId).catch(() => []) : Promise.resolve([]),
       ]);
       setWorkloads(wList);
       setPolicies(pList);
       setSecurityEvents(sEvents);
       setAuditEvents(aEvents);
+      if (mList.length > 0) setMembers(mList);
+      if (iList.length > 0) setInvitations(iList);
 
       if (pList.length > 0 && !selectedPolicyId) {
         setSelectedPolicyId(pList[0].id);
@@ -617,6 +704,7 @@ export function App() {
             { id: 'workloads', label: 'Workloads & SPIFFE', icon: Server },
             { id: 'policies', label: 'Zero-Trust Policies', icon: Lock },
             { id: 'simulator', label: 'Dry-Run Simulator', icon: Play },
+            { id: 'team', label: 'Team & Organization', icon: Users },
             { id: 'security', label: 'Security Telemetry', icon: AlertTriangle },
             { id: 'audit', label: 'Compliance Audit', icon: FileText },
             { id: 'licensing', label: 'Plans & Quotas', icon: Building },
@@ -1161,6 +1249,273 @@ export function App() {
             </div>
           )}
 
+          {/* TAB 5: TEAM & ORGANIZATION (Sprint 3) */}
+          {activeTab === 'team' && (
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+                <div>
+                  <h1 style={{ fontSize: '24px', fontWeight: 700 }}>Team & Organization Management</h1>
+                  <p style={{ fontSize: '13px', color: '#94a3b8' }}>
+                    Assign enterprise RBAC roles, enforce Four-Eyes dual control separation of duties, and manage secure invitation tokens
+                  </p>
+                </div>
+                <button
+                  disabled={!canManageTeam}
+                  onClick={() => {
+                    if (!canManageTeam) return;
+                    setInviteError(null);
+                    setIsInviteModalOpen(true);
+                  }}
+                  title={!canManageTeam ? "Requires Organization Administrator or Owner role" : "Invite Teammate"}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    backgroundColor: canManageTeam ? '#0284c7' : '#334155',
+                    color: canManageTeam ? '#fff' : '#94a3b8',
+                    border: 'none',
+                    borderRadius: '6px',
+                    padding: '8px 16px',
+                    fontWeight: 600,
+                    cursor: canManageTeam ? 'pointer' : 'not-allowed',
+                    fontSize: '14px',
+                    opacity: canManageTeam ? 1 : 0.6
+                  }}
+                >
+                  <UserPlus style={{ width: '16px', height: '16px' }} />
+                  Invite Teammate
+                </button>
+              </div>
+
+              {/* Stats overview */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', marginBottom: '24px' }}>
+                <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', padding: '18px' }}>
+                  <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>Active Teammates</div>
+                  <div style={{ fontSize: '24px', fontWeight: 700, color: '#f8fafc' }}>{members.length}</div>
+                  <div style={{ fontSize: '11px', color: '#38bdf8', marginTop: '2px' }}>Enterprise RBAC Enforced</div>
+                </div>
+                <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', padding: '18px' }}>
+                  <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>Pending Invitations</div>
+                  <div style={{ fontSize: '24px', fontWeight: 700, color: '#f8fafc' }}>{invitations.filter(i => i.status === 'pending').length}</div>
+                  <div style={{ fontSize: '11px', color: '#eab308', marginTop: '2px' }}>7-day Cryptographic Expiry</div>
+                </div>
+                <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', padding: '18px' }}>
+                  <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>Four-Eyes Separation of Duties</div>
+                  <div style={{ fontSize: '16px', fontWeight: 700, color: '#22c55e', marginTop: '4px' }}>Active & Compliant</div>
+                  <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>Authoring vs. Deployment Dual Control</div>
+                </div>
+              </div>
+
+              {/* Members Table */}
+              <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', overflow: 'hidden', marginBottom: '32px' }}>
+                <div style={{ padding: '16px 20px', borderBottom: '1px solid #1e293b', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Users style={{ color: '#38bdf8', width: '18px', height: '18px' }} />
+                  <h3 style={{ fontSize: '16px', fontWeight: 600, color: '#f8fafc', margin: 0 }}>Active Organization Teammates</h3>
+                </div>
+                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid #1e293b', color: '#94a3b8' }}>
+                      <th style={{ padding: '12px 16px' }}>Teammate</th>
+                      <th style={{ padding: '12px 16px' }}>Assigned RBAC Role</th>
+                      <th style={{ padding: '12px 16px' }}>Status</th>
+                      <th style={{ padding: '12px 16px' }}>Joined</th>
+                      <th style={{ padding: '12px 16px', textAlign: 'right' }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {members.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ padding: '24px', textAlign: 'center', color: '#64748b' }}>
+                          Loading organization members...
+                        </td>
+                      </tr>
+                    ) : (
+                      members.map((m) => {
+                        const isSelf = m.user_id === currentUser?.id;
+                        return (
+                          <tr key={m.id} style={{ borderBottom: '1px solid #1e293b' }}>
+                            <td style={{ padding: '12px 16px' }}>
+                              <div style={{ fontWeight: 600, color: '#f8fafc' }}>
+                                {m.full_name || 'Teammate'}
+                                {isSelf && (
+                                  <span style={{ marginLeft: '8px', fontSize: '10px', padding: '1px 6px', borderRadius: '10px', backgroundColor: '#1e293b', color: '#38bdf8' }}>
+                                    You
+                                  </span>
+                                )}
+                              </div>
+                              <div style={{ fontSize: '12px', color: '#94a3b8' }}>{m.email}</div>
+                            </td>
+                            <td style={{ padding: '12px 16px' }}>
+                              {canManageTeam ? (
+                                <select
+                                  value={m.role_id}
+                                  onChange={(e) => handleUpdateMemberRole(m.user_id, e.target.value)}
+                                  style={{
+                                    backgroundColor: '#090d16',
+                                    color: '#38bdf8',
+                                    border: '1px solid #334155',
+                                    borderRadius: '4px',
+                                    padding: '4px 8px',
+                                    fontSize: '12px',
+                                    fontWeight: 500,
+                                    cursor: 'pointer'
+                                  }}
+                                >
+                                  <option value="org_owner">👑 Org Owner</option>
+                                  <option value="org_admin">⚙️ Org Admin</option>
+                                  <option value="security_admin">🛡️ Security Admin</option>
+                                  <option value="policy_approver">⚖️ Policy Approver</option>
+                                  <option value="auditor">📋 Compliance Auditor</option>
+                                  <option value="support_operator">🎧 Support Operator</option>
+                                  <option value="billing_admin">💳 Billing Admin</option>
+                                </select>
+                              ) : (
+                                <span style={{ padding: '3px 8px', borderRadius: '10px', fontSize: '11px', backgroundColor: '#1e293b', color: '#38bdf8', fontWeight: 600 }}>
+                                  {m.role_id}
+                                </span>
+                              )}
+                            </td>
+                            <td style={{ padding: '12px 16px' }}>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#34d399' }}>
+                                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#22c55e' }} />
+                                Active
+                              </span>
+                            </td>
+                            <td style={{ padding: '12px 16px', color: '#94a3b8', fontSize: '12px' }}>
+                              {new Date(m.joined_at).toLocaleDateString()}
+                            </td>
+                            <td style={{ padding: '12px 16px', textAlign: 'right' }}>
+                              {canManageTeam && !isSelf && (
+                                <button
+                                  onClick={() => handleRemoveMember(m.user_id, m.email)}
+                                  title="Remove teammate from organization"
+                                  style={{
+                                    background: 'none',
+                                    border: 'none',
+                                    color: '#ef4444',
+                                    cursor: 'pointer',
+                                    padding: '4px 8px',
+                                    borderRadius: '4px'
+                                  }}
+                                >
+                                  <Trash2 style={{ width: '15px', height: '15px' }} />
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Pending Invitations Table */}
+              <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', overflow: 'hidden' }}>
+                <div style={{ padding: '16px 20px', borderBottom: '1px solid #1e293b', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Mail style={{ color: '#eab308', width: '18px', height: '18px' }} />
+                  <h3 style={{ fontSize: '16px', fontWeight: 600, color: '#f8fafc', margin: 0 }}>Pending Invitations</h3>
+                </div>
+                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '1px solid #1e293b', color: '#94a3b8' }}>
+                      <th style={{ padding: '12px 16px' }}>Invitee Email</th>
+                      <th style={{ padding: '12px 16px' }}>Assigned Role</th>
+                      <th style={{ padding: '12px 16px' }}>Sent Date</th>
+                      <th style={{ padding: '12px 16px' }}>Expires</th>
+                      <th style={{ padding: '12px 16px' }}>Status</th>
+                      <th style={{ padding: '12px 16px', textAlign: 'right' }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {invitations.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} style={{ padding: '24px', textAlign: 'center', color: '#64748b' }}>
+                          No pending invitations. Click "+ Invite Teammate" to invite collaborators.
+                        </td>
+                      </tr>
+                    ) : (
+                      invitations.map((inv) => (
+                        <tr key={inv.id} style={{ borderBottom: '1px solid #1e293b' }}>
+                          <td style={{ padding: '12px 16px', fontWeight: 500, color: '#f8fafc' }}>
+                            {inv.email}
+                          </td>
+                          <td style={{ padding: '12px 16px' }}>
+                            <span style={{ padding: '2px 8px', borderRadius: '10px', fontSize: '11px', backgroundColor: '#1e293b', color: '#38bdf8', fontWeight: 600 }}>
+                              {inv.role_id}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 16px', color: '#94a3b8', fontSize: '12px' }}>
+                            {new Date(inv.created_at).toLocaleDateString()}
+                          </td>
+                          <td style={{ padding: '12px 16px', color: '#94a3b8', fontSize: '12px' }}>
+                            {new Date(inv.expires_at).toLocaleDateString()}
+                          </td>
+                          <td style={{ padding: '12px 16px' }}>
+                            <span style={{ 
+                              padding: '2px 8px', 
+                              borderRadius: '10px', 
+                              fontSize: '11px', 
+                              fontWeight: 600,
+                              backgroundColor: inv.status === 'pending' ? '#422006' : '#1e293b', 
+                              color: inv.status === 'pending' ? '#facc15' : '#94a3b8' 
+                            }}>
+                              {inv.status.toUpperCase()}
+                            </span>
+                          </td>
+                          <td style={{ padding: '12px 16px', textAlign: 'right' }}>
+                            <div style={{ display: 'inline-flex', gap: '8px' }}>
+                              {inv.status === 'pending' && (
+                                <>
+                                  <button
+                                    onClick={() => handleCopyInviteLink(inv.token)}
+                                    title="Copy acceptance link"
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '4px',
+                                      backgroundColor: '#1e293b',
+                                      color: copiedToken === inv.token ? '#34d399' : '#cbd5e1',
+                                      border: '1px solid #334155',
+                                      borderRadius: '4px',
+                                      padding: '4px 8px',
+                                      fontSize: '11px',
+                                      cursor: 'pointer'
+                                    }}
+                                  >
+                                    {copiedToken === inv.token ? <Check style={{ width: '12px', height: '12px' }} /> : <Copy style={{ width: '12px', height: '12px' }} />}
+                                    {copiedToken === inv.token ? 'Copied' : 'Copy Link'}
+                                  </button>
+                                  {canManageTeam && (
+                                    <button
+                                      onClick={() => handleRevokeInvite(inv.id)}
+                                      title="Revoke invitation"
+                                      style={{
+                                        backgroundColor: '#450a0a',
+                                        color: '#fca5a5',
+                                        border: '1px solid #7f1d1d',
+                                        borderRadius: '4px',
+                                        padding: '4px 8px',
+                                        fontSize: '11px',
+                                        cursor: 'pointer'
+                                      }}
+                                    >
+                                      Revoke
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {/* TAB 5: SECURITY TELEMETRY */}
           {activeTab === 'security' && (
             <div>
@@ -1551,6 +1906,83 @@ export function App() {
                   style={{ padding: '8px 16px', backgroundColor: '#0284c7', border: 'none', borderRadius: '4px', color: '#ffffff', fontWeight: 600, fontSize: '13px', cursor: 'pointer' }}
                 >
                   Create Policy Draft
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Sprint 3: Invite Teammate Modal */}
+      {isInviteModalOpen && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 }}>
+          <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', width: '500px', padding: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <UserPlus style={{ color: '#38bdf8', width: '20px', height: '20px' }} />
+                <h3 style={{ fontSize: '18px', fontWeight: 600, color: '#f8fafc', margin: 0 }}>Invite New Teammate</h3>
+              </div>
+              <button onClick={() => setIsInviteModalOpen(false)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>
+                <X style={{ width: '18px', height: '18px' }} />
+              </button>
+            </div>
+
+            {inviteError && (
+              <div style={{ padding: '8px 12px', backgroundColor: '#450a0a', border: '1px solid #dc2626', borderRadius: '6px', color: '#fca5a5', marginBottom: '16px', fontSize: '13px' }}>
+                {inviteError}
+              </div>
+            )}
+
+            <form onSubmit={handleCreateInvite}>
+              <div style={{ marginBottom: '16px' }}>
+                <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>
+                  Teammate Email Address
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="colleague@company.com"
+                  style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '20px' }}>
+                <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>
+                  Designated RBAC Role (Separation of Duties)
+                </label>
+                <select
+                  value={inviteRole}
+                  onChange={(e) => setInviteRole(e.target.value)}
+                  style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
+                >
+                  <option value="security_admin">🛡️ Security Admin — Policy authoring & workload registration</option>
+                  <option value="policy_approver">⚖️ Policy Approver — Envoy xDS compilation & deployment</option>
+                  <option value="auditor">📋 Compliance Auditor — Read-only verification & audit logs</option>
+                  <option value="org_admin">⚙️ Organization Admin — Full infrastructure & team controls</option>
+                  <option value="support_operator">🎧 Support Operator — Read-only infrastructure diagnostics</option>
+                  <option value="billing_admin">💳 Billing Admin — Subscription & quota management</option>
+                </select>
+                <div style={{ fontSize: '11px', color: '#64748b', marginTop: '6px' }}>
+                  Generates an immutable 7-day cryptographic invitation token. Teammates can accept directly or complete registration.
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setIsInviteModalOpen(false)}
+                  style={{ padding: '8px 16px', backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '4px', color: '#cbd5e1', fontSize: '13px', cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={inviteLoading}
+                  style={{ padding: '8px 16px', backgroundColor: '#0284c7', border: 'none', borderRadius: '4px', color: '#ffffff', fontWeight: 600, fontSize: '13px', cursor: 'pointer' }}
+                >
+                  {inviteLoading ? 'Generating...' : 'Send Invitation Link'}
                 </button>
               </div>
             </form>

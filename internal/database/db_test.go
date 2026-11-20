@@ -233,3 +233,107 @@ func TestMemoryStore_UserAndMembershipLifecycle(t *testing.T) {
 		t.Errorf("Expected 1 organization for new user, got %+v", userOrgs)
 	}
 }
+
+func TestMemoryStore_MembersAndInvitations(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryStore()
+
+	// 1. Check seeded members
+	members, err := store.ListOrganizationMembers(ctx, "org-acme-1")
+	if err != nil || len(members) != 1 {
+		t.Fatalf("Expected 1 seeded member in org-acme-1, got %d, err: %v", len(members), err)
+	}
+	if members[0].Email != "admin@acme.com" || members[0].RoleID != models.RoleOrgAdmin {
+		t.Errorf("Unexpected member details: %+v", members[0])
+	}
+
+	// 2. Add second member
+	bob := &models.User{
+		ID:           "usr-bob-1",
+		Email:        "bob@acme.com",
+		PasswordHash: "salt:hash",
+		FullName:     "Bob Security",
+		Status:       "active",
+	}
+	if err := store.CreateUser(ctx, bob); err != nil {
+		t.Fatalf("Failed to create user bob: %v", err)
+	}
+	memBob := &models.OrganizationMembership{
+		ID:             "mem-bob-1",
+		OrganizationID: "org-acme-1",
+		UserID:         bob.ID,
+		RoleID:         models.RoleSecurityAdmin,
+	}
+	if err := store.CreateOrganizationMembership(ctx, memBob); err != nil {
+		t.Fatalf("Failed to add bob to org: %v", err)
+	}
+
+	membersAfter, err := store.ListOrganizationMembers(ctx, "org-acme-1")
+	if err != nil || len(membersAfter) != 2 {
+		t.Fatalf("Expected 2 members in org-acme-1, got %d, err: %v", len(membersAfter), err)
+	}
+
+	// 3. Update member role
+	if err := store.UpdateOrganizationMembershipRole(ctx, "org-acme-1", bob.ID, models.RolePolicyApprover); err != nil {
+		t.Fatalf("Failed to update bob's role: %v", err)
+	}
+	updatedMem, err := store.GetOrganizationMembership(ctx, "org-acme-1", bob.ID)
+	if err != nil || updatedMem.RoleID != models.RolePolicyApprover {
+		t.Errorf("Expected role policy_approver, got %+v", updatedMem)
+	}
+
+	// 4. Invitation Lifecycle
+	now := time.Now().UTC()
+	inv := &models.Invitation{
+		ID:             "inv-1",
+		OrganizationID: "org-acme-1",
+		Email:          "carol@partner.com",
+		RoleID:         models.RoleAuditor,
+		Token:          "secure-crypto-token-12345",
+		InvitedBy:      "usr-admin-1",
+		Status:         "pending",
+		ExpiresAt:      now.Add(48 * time.Hour),
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	if err := store.CreateInvitation(ctx, inv); err != nil {
+		t.Fatalf("Failed to create invitation: %v", err)
+	}
+
+	// Duplicate token rejection
+	if err := store.CreateInvitation(ctx, inv); !errors.Is(err, ErrAlreadyExists) {
+		t.Errorf("Expected ErrAlreadyExists on duplicate invitation, got: %v", err)
+	}
+
+	// Fetch by token
+	fetchedByToken, err := store.GetInvitationByToken(ctx, "secure-crypto-token-12345")
+	if err != nil || fetchedByToken.Email != "carol@partner.com" {
+		t.Fatalf("Failed to get invitation by token: %v", err)
+	}
+
+	// List invitations
+	invList, err := store.ListOrganizationInvitations(ctx, "org-acme-1")
+	if err != nil || len(invList) != 1 {
+		t.Fatalf("Expected 1 pending invitation, got %d, err: %v", len(invList), err)
+	}
+
+	// Update invitation status
+	fetchedByToken.Status = "accepted"
+	if err := store.UpdateInvitation(ctx, fetchedByToken); err != nil {
+		t.Fatalf("Failed to update invitation: %v", err)
+	}
+
+	afterUpdate, err := store.GetInvitation(ctx, "org-acme-1", "inv-1")
+	if err != nil || afterUpdate.Status != "accepted" {
+		t.Errorf("Expected invitation status accepted, got %+v", afterUpdate)
+	}
+
+	// 5. Delete member
+	if err := store.DeleteOrganizationMembership(ctx, "org-acme-1", bob.ID); err != nil {
+		t.Fatalf("Failed to delete bob's membership: %v", err)
+	}
+	membersFinal, _ := store.ListOrganizationMembers(ctx, "org-acme-1")
+	if len(membersFinal) != 1 {
+		t.Errorf("Expected 1 member after bob deleted, got %d", len(membersFinal))
+	}
+}

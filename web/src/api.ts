@@ -1,6 +1,6 @@
 import { 
   Organization, Environment, Workload, Policy, SecurityEvent, AuditEvent, SimulationResult,
-  AuthResponse, UserProfileResponse, RoleDefinition 
+  AuthResponse, UserProfileResponse, RoleDefinition, OrganizationMember, Invitation 
 } from './types';
 
 // In-memory token storage with safe sessionStorage fallback for session persistence
@@ -132,4 +132,30 @@ export const api = {
   listSecurityEvents: (envId?: string) =>
     request<SecurityEvent[]>(envId ? `/v1/security/events?environment_id=${envId}` : '/v1/security/events'),
   listAuditEvents: () => request<AuditEvent[]>('/v1/audit-events'),
+
+  // Team & Organization Management (Sprint 3)
+  listMembers: (orgId: string) => request<OrganizationMember[]>(`/v1/organizations/${orgId}/members`),
+  updateMemberRole: (orgId: string, userId: string, role: string) =>
+    request<{ status: string; user_id: string; role: string }>(`/v1/organizations/${orgId}/members/${userId}/role`, {
+      method: 'PUT',
+      body: JSON.stringify({ role }),
+    }),
+  removeMember: (orgId: string, userId: string) =>
+    request<void>(`/v1/organizations/${orgId}/members/${userId}`, { method: 'DELETE' }),
+
+  listInvitations: (orgId: string) => request<Invitation[]>(`/v1/organizations/${orgId}/invitations`),
+  createInvitation: (orgId: string, data: { email: string; role_id: string }) =>
+    request<Invitation>(`/v1/organizations/${orgId}/invitations`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  revokeInvitation: (orgId: string, invId: string) =>
+    request<{ status: string }>(`/v1/organizations/${orgId}/invitations/${invId}`, { method: 'DELETE' }),
+
+  getInvitationByToken: (token: string) => request<any>(`/v1/invitations/${token}`),
+  acceptInvitation: (token: string, data?: { full_name?: string; password?: string }) =>
+    request<any>(`/v1/invitations/${token}/accept`, {
+      method: 'POST',
+      body: JSON.stringify(data || {}),
+    }),
 };

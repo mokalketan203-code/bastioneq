@@ -51,6 +51,32 @@ type OrganizationMembership struct {
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 
+// OrganizationMemberDetails represents an organization member joined with user profile data.
+type OrganizationMemberDetails struct {
+	ID             string    `json:"id"`
+	OrganizationID string    `json:"organization_id"`
+	UserID         string    `json:"user_id"`
+	Email          string    `json:"email"`
+	FullName       string    `json:"full_name"`
+	RoleID         string    `json:"role_id"`
+	Status         string    `json:"status"`
+	JoinedAt       time.Time `json:"joined_at"`
+}
+
+// Invitation represents a pending or historical invitation for a user to join an organization.
+type Invitation struct {
+	ID             string    `json:"id"`
+	OrganizationID string    `json:"organization_id"`
+	Email          string    `json:"email"`
+	RoleID         string    `json:"role_id"`
+	Token          string    `json:"token"`
+	InvitedBy      string    `json:"invited_by,omitempty"`
+	Status         string    `json:"status"` // pending, accepted, revoked, expired
+	ExpiresAt      time.Time `json:"expires_at"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
 // Environment represents an infrastructure isolation boundary (e.g. staging, prod-aws).
 type Environment struct {
 	ID             string    `json:"id"`

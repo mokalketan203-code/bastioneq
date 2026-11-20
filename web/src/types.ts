@@ -109,6 +109,30 @@ export interface AuditEvent {
   payload?: Record<string, any>;
 }
 
+export interface OrganizationMember {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  email: string;
+  full_name: string;
+  role_id: string;
+  status: string;
+  joined_at: string;
+}
+
+export interface Invitation {
+  id: string;
+  organization_id: string;
+  email: string;
+  role_id: string;
+  token: string;
+  invited_by?: string;
+  status: 'pending' | 'accepted' | 'revoked' | 'expired';
+  expires_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface SimulationResult {
   decision: 'PERMITTED' | 'DENIED_DEFAULT' | 'DENIED_EXPLICIT';
   allowed: boolean;
