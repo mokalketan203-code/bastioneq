@@ -287,13 +287,22 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 			handlers.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Endpoint not found")
 			return
 		}
-		if r.Method != http.MethodGet {
+		switch r.Method {
+		case http.MethodGet:
+			authMiddleware(middleware.RequirePermission(auth.PermEnvRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				envH.GetEnvironment(w, r, envID)
+			}))).ServeHTTP(w, r)
+		case http.MethodPut, http.MethodPatch:
+			authMiddleware(middleware.RequirePermission(auth.PermEnvWrite)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				envH.UpdateEnvironment(w, r, envID)
+			}))).ServeHTTP(w, r)
+		case http.MethodDelete:
+			authMiddleware(middleware.RequirePermission(auth.PermEnvWrite)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				envH.DeleteEnvironment(w, r, envID)
+			}))).ServeHTTP(w, r)
+		default:
 			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
-			return
 		}
-		authMiddleware(middleware.RequirePermission(auth.PermEnvRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			envH.GetEnvironment(w, r, envID)
-		}))).ServeHTTP(w, r)
 	})
 
 	// Workloads

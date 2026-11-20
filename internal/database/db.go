@@ -53,6 +53,8 @@ type Store interface {
 	CreateEnvironment(ctx context.Context, env *models.Environment) error
 	GetEnvironment(ctx context.Context, orgID, envID string) (*models.Environment, error)
 	ListEnvironments(ctx context.Context, orgID string) ([]*models.Environment, error)
+	UpdateEnvironment(ctx context.Context, env *models.Environment) error
+	DeleteEnvironment(ctx context.Context, orgID, envID string) error
 
 	// Workloads
 	CreateWorkload(ctx context.Context, w *models.Workload) error
@@ -613,6 +615,54 @@ func (m *MemoryStore) ListEnvironments(ctx context.Context, orgID string) ([]*mo
 		}
 	}
 	return out, nil
+}
+
+func (m *MemoryStore) UpdateEnvironment(ctx context.Context, env *models.Environment) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	existing, ok := m.envs[env.ID]
+	if !ok {
+		return ErrNotFound
+	}
+	if env.OrganizationID != "" && existing.OrganizationID != env.OrganizationID {
+		return ErrAccessDenied
+	}
+	for _, other := range m.envs {
+		if other.ID != env.ID && other.OrganizationID == existing.OrganizationID && other.Name == env.Name {
+			return fmt.Errorf("%w: environment name '%s' in organization", ErrAlreadyExists, env.Name)
+		}
+	}
+	existing.Name = env.Name
+	existing.Description = env.Description
+	existing.UpdatedAt = time.Now().UTC()
+	return nil
+}
+
+func (m *MemoryStore) DeleteEnvironment(ctx context.Context, orgID, envID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	env, ok := m.envs[envID]
+	if !ok {
+		return ErrNotFound
+	}
+	if orgID != "" && env.OrganizationID != orgID {
+		return ErrAccessDenied
+	}
+	delete(m.envs, envID)
+	// Cascade delete workloads and policies in this environment
+	for wID, w := range m.workloads {
+		if w.EnvironmentID == envID {
+			delete(m.workloads, wID)
+		}
+	}
+	for pID, p := range m.policies {
+		if p.EnvironmentID == envID {
+			delete(m.policies, pID)
+		}
+	}
+	return nil
 }
 
 func (m *MemoryStore) CreateWorkload(ctx context.Context, w *models.Workload) error {

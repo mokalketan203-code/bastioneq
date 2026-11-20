@@ -108,6 +108,10 @@ export const api = {
   createEnvironment: (data: { organization_id: string; name: string; trust_domain: string; description?: string }) =>
     request<Environment>('/v1/environments', { method: 'POST', body: JSON.stringify(data) }),
   listEnvironments: (orgId: string) => request<Environment[]>(`/v1/environments?organization_id=${orgId}`),
+  updateEnvironment: (envId: string, data: { name: string; description?: string }) =>
+    request<Environment>(`/v1/environments/${envId}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteEnvironment: (envId: string, force = false) =>
+    request<void>(`/v1/environments/${envId}${force ? '?force=true' : ''}`, { method: 'DELETE' }),
 
   // Workloads
   createWorkload: (data: { environment_id: string; name: string; spiffe_id: string }) =>

@@ -63,6 +63,15 @@ export function App() {
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
 
+  // Sprint 4: Multi-Environment & Trust Domain State
+  const [environments, setEnvironments] = useState<Environment[]>([]);
+  const [isEnvModalOpen, setIsEnvModalOpen] = useState(false);
+  const [newEnvName, setNewEnvName] = useState('staging');
+  const [newEnvTrustDomain, setNewEnvTrustDomain] = useState('staging.acme.securemesh');
+  const [newEnvDesc, setNewEnvDesc] = useState('Pre-production staging cluster');
+  const [envError, setEnvError] = useState<string | null>(null);
+  const [envLoading, setEnvLoading] = useState(false);
+
   // Modals state
   const [isWorkloadModalOpen, setIsWorkloadModalOpen] = useState(false);
   const [isPolicyModalOpen, setIsPolicyModalOpen] = useState(false);
@@ -97,6 +106,65 @@ export function App() {
   const canWritePolicies = ['platform_admin', 'org_owner', 'org_admin', 'security_admin'].includes(currentUserRole);
   const canDeployPolicies = ['platform_admin', 'org_owner', 'org_admin', 'policy_approver'].includes(currentUserRole);
   const canManageTeam = ['platform_admin', 'org_owner', 'org_admin'].includes(currentUserRole);
+  const canManageEnvironments = ['platform_admin', 'org_owner', 'org_admin'].includes(currentUserRole);
+
+  async function handleSwitchEnvironment(targetEnvId: string) {
+    const selected = environments.find(e => e.id === targetEnvId);
+    if (!selected) return;
+    setCurrentEnv(selected);
+    await refreshData(selected.id, currentOrg?.id);
+    setSuccessMsg(`Switched active environment to "${selected.name}" (${selected.trust_domain})`);
+    setTimeout(() => setSuccessMsg(null), 3500);
+  }
+
+  async function handleCreateEnvironment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!currentOrg) return;
+    setEnvLoading(true);
+    setEnvError(null);
+    try {
+      const created = await api.createEnvironment({
+        organization_id: currentOrg.id,
+        name: newEnvName.trim(),
+        trust_domain: newEnvTrustDomain.trim().toLowerCase(),
+        description: newEnvDesc.trim(),
+      });
+      const updatedEnvs = [...environments, created];
+      setEnvironments(updatedEnvs);
+      setCurrentEnv(created);
+      setIsEnvModalOpen(false);
+      setSuccessMsg(`Environment "${created.name}" created with trust domain "${created.trust_domain}"`);
+      setTimeout(() => setSuccessMsg(null), 4000);
+      await refreshData(created.id, currentOrg.id);
+    } catch (err: any) {
+      setEnvError(err.message || 'Failed to create environment');
+    } finally {
+      setEnvLoading(false);
+    }
+  }
+
+  async function handleDeleteEnvironment(envId: string) {
+    if (!currentOrg) return;
+    if (environments.length <= 1) {
+      setErrorMsg("Cannot delete the organization's sole remaining environment.");
+      return;
+    }
+    const envToDelete = environments.find(e => e.id === envId);
+    if (!confirm(`Are you sure you want to delete environment "${envToDelete?.name}"? All associated workloads and policies will be removed.`)) return;
+    try {
+      setErrorMsg(null);
+      await api.deleteEnvironment(envId, true);
+      const remaining = environments.filter(e => e.id !== envId);
+      setEnvironments(remaining);
+      const nextEnv = remaining[0];
+      setCurrentEnv(nextEnv);
+      setSuccessMsg(`Environment deleted. Switched to "${nextEnv.name}".`);
+      setTimeout(() => setSuccessMsg(null), 4000);
+      await refreshData(nextEnv.id, currentOrg.id);
+    } catch (err: any) {
+      setErrorMsg(`Failed to delete environment: ${err.message}`);
+    }
+  }
 
   async function handleCreateInvite(e: React.FormEvent) {
     e.preventDefault();
@@ -207,9 +275,10 @@ export function App() {
           if (profile.organization) {
             setCurrentOrg(profile.organization);
             let envs = await api.listEnvironments(profile.organization.id).catch(() => []);
+            setEnvironments(envs);
             if (envs.length > 0) {
               setCurrentEnv(envs[0]);
-              await refreshData(envs[0].id);
+              await refreshData(envs[0].id, profile.organization.id);
             }
           }
         } catch {
@@ -246,9 +315,10 @@ export function App() {
           }).catch(() => null);
           if (createdEnv) envs = [createdEnv];
         }
+        setEnvironments(envs);
         if (envs.length > 0) {
           setCurrentEnv(envs[0]);
-          await refreshData(envs[0].id);
+          await refreshData(envs[0].id, res.organization.id);
         }
       }
     } catch (err: any) {
@@ -275,9 +345,10 @@ export function App() {
       if (res.organization) {
         setCurrentOrg(res.organization);
         let envs = await api.listEnvironments(res.organization.id).catch(() => []);
+        setEnvironments(envs);
         if (envs.length > 0) {
           setCurrentEnv(envs[0]);
-          await refreshData(envs[0].id);
+          await refreshData(envs[0].id, res.organization.id);
         }
       }
     } catch (err: any) {
@@ -292,6 +363,7 @@ export function App() {
     setCurrentUser(null);
     setCurrentOrg(null);
     setCurrentEnv(null);
+    setEnvironments([]);
     setWorkloads([]);
     setPolicies([]);
     setSecurityEvents([]);
@@ -751,13 +823,73 @@ export function App() {
       <main style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
         {/* Header Bar */}
         <header style={{ height: '64px', borderBottom: '1px solid #1e293b', backgroundColor: '#0b1120', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 24px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-            <span style={{ fontSize: '14px', color: '#94a3b8' }}>Organization:</span>
-            <span style={{ fontWeight: 600, color: '#f1f5f9' }}>
-              {currentOrg ? `${currentOrg.name} (${currentOrg.plan.toUpperCase()})` : 'Connecting...'}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+            <span style={{ fontSize: '13px', color: '#94a3b8' }}>Org:</span>
+            <span style={{ fontWeight: 600, color: '#f1f5f9', fontSize: '13px' }}>
+              {currentOrg ? `${currentOrg.name}` : 'Connecting...'}
             </span>
-            <span style={{ fontSize: '14px', color: '#94a3b8', marginLeft: '16px' }}>Trust Domain:</span>
-            <span style={{ fontFamily: 'monospace', backgroundColor: '#1e293b', padding: '3px 8px', borderRadius: '4px', fontSize: '12px', color: '#38bdf8' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '3px 8px', borderRadius: '6px', backgroundColor: '#1e293b', border: '1px solid #334155' }}>
+              <span style={{ fontSize: '11px', color: '#94a3b8' }}>Env:</span>
+              <select
+                value={currentEnv?.id || ''}
+                onChange={(e) => handleSwitchEnvironment(e.target.value)}
+                style={{
+                  backgroundColor: '#090d16',
+                  color: '#38bdf8',
+                  border: '1px solid #334155',
+                  borderRadius: '4px',
+                  padding: '2px 8px',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  outline: 'none'
+                }}
+                title="Switch Active Environment (Trust Domain Isolation)"
+              >
+                {environments.map((e) => (
+                  <option key={e.id} value={e.id} style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}>
+                    🌐 {e.name}
+                  </option>
+                ))}
+              </select>
+              {canManageEnvironments && (
+                <button
+                  onClick={() => { setEnvError(null); setIsEnvModalOpen(true); }}
+                  title="Create new isolated environment"
+                  style={{
+                    backgroundColor: '#0284c7',
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: '4px',
+                    padding: '2px 6px',
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  + New
+                </button>
+              )}
+              {canManageEnvironments && environments.length > 1 && currentEnv && (
+                <button
+                  onClick={() => handleDeleteEnvironment(currentEnv.id)}
+                  title={`Delete environment "${currentEnv.name}"`}
+                  style={{
+                    backgroundColor: 'transparent',
+                    color: '#ef4444',
+                    border: 'none',
+                    padding: '2px 4px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Trash2 style={{ width: '13px', height: '13px' }} />
+                </button>
+              )}
+            </div>
+            <span style={{ fontSize: '11px', color: '#94a3b8' }}>Trust Domain:</span>
+            <span style={{ fontFamily: 'monospace', backgroundColor: '#1e293b', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', color: '#38bdf8' }}>
               {currentEnv?.trust_domain || 'prod.acme.securemesh'}
             </span>
           </div>
@@ -1983,6 +2115,98 @@ export function App() {
                   style={{ padding: '8px 16px', backgroundColor: '#0284c7', border: 'none', borderRadius: '4px', color: '#ffffff', fontWeight: 600, fontSize: '13px', cursor: 'pointer' }}
                 >
                   {inviteLoading ? 'Generating...' : 'Send Invitation Link'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Sprint 4: Create Environment Modal */}
+      {isEnvModalOpen && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 }}>
+          <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', width: '500px', padding: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Server style={{ color: '#38bdf8', width: '20px', height: '20px' }} />
+                <h3 style={{ fontSize: '18px', fontWeight: 600, color: '#f8fafc', margin: 0 }}>Create Isolated Environment</h3>
+              </div>
+              <button onClick={() => setIsEnvModalOpen(false)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>
+                <X style={{ width: '18px', height: '18px' }} />
+              </button>
+            </div>
+
+            {envError && (
+              <div style={{ padding: '8px 12px', backgroundColor: '#450a0a', border: '1px solid #dc2626', borderRadius: '6px', color: '#fca5a5', marginBottom: '16px', fontSize: '13px' }}>
+                {envError}
+              </div>
+            )}
+
+            <form onSubmit={handleCreateEnvironment}>
+              <div style={{ marginBottom: '16px' }}>
+                <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>
+                  Environment Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newEnvName}
+                  onChange={(e) => {
+                    setNewEnvName(e.target.value);
+                    const slug = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+                    if (currentOrg) {
+                      setNewEnvTrustDomain(`${slug}.${currentOrg.slug || 'acme'}.securemesh`);
+                    }
+                  }}
+                  placeholder="staging, development, edge-us-east"
+                  style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '16px' }}>
+                <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>
+                  Cryptographic Trust Domain (SPIFFE Authority)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newEnvTrustDomain}
+                  onChange={(e) => setNewEnvTrustDomain(e.target.value)}
+                  placeholder="staging.acme.securemesh"
+                  style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#38bdf8', fontFamily: 'monospace', fontSize: '13px' }}
+                />
+                <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
+                  Must be lowercase RFC 1123 DNS name. Workloads registered in this environment are strictly bound to this trust domain.
+                </div>
+              </div>
+
+              <div style={{ marginBottom: '20px' }}>
+                <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>
+                  Description (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={newEnvDesc}
+                  onChange={(e) => setNewEnvDesc(e.target.value)}
+                  placeholder="Pre-production testing cluster"
+                  style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setIsEnvModalOpen(false)}
+                  style={{ padding: '8px 16px', backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '4px', color: '#cbd5e1', fontSize: '13px', cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={envLoading}
+                  style={{ padding: '8px 16px', backgroundColor: '#0284c7', border: 'none', borderRadius: '4px', color: '#ffffff', fontWeight: 600, fontSize: '13px', cursor: 'pointer' }}
+                >
+                  {envLoading ? 'Creating...' : 'Create Environment'}
                 </button>
               </div>
             </form>

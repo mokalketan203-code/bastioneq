@@ -797,6 +797,49 @@ func (s *PostgresStore) ListEnvironments(ctx context.Context, orgID string) ([]*
 	return out, rows.Err()
 }
 
+func (s *PostgresStore) UpdateEnvironment(ctx context.Context, env *models.Environment) error {
+	if env == nil {
+		return ErrInvalidPayload
+	}
+	normID := normalizeUUID(env.ID)
+	normOrgID := normalizeUUID(env.OrganizationID)
+	env.UpdatedAt = time.Now().UTC()
+
+	query := `
+		UPDATE environments
+		SET name = $1, description = $2, updated_at = $3
+		WHERE id = $4 AND organization_id = $5
+	`
+	res, err := s.db.ExecContext(ctx, query, env.Name, env.Description, env.UpdatedAt, normID, normOrgID)
+	if err != nil {
+		return mapPqError(err, fmt.Sprintf("environment name '%s'", env.Name))
+	}
+	rowsAffected, _ := res.RowsAffected()
+	if rowsAffected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *PostgresStore) DeleteEnvironment(ctx context.Context, orgID, envID string) error {
+	normID := normalizeUUID(envID)
+	normOrgID := normalizeUUID(orgID)
+
+	query := `
+		DELETE FROM environments
+		WHERE id = $1 AND organization_id = $2
+	`
+	res, err := s.db.ExecContext(ctx, query, normID, normOrgID)
+	if err != nil {
+		return mapPqError(err, "delete environment")
+	}
+	rowsAffected, _ := res.RowsAffected()
+	if rowsAffected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // -------------------------------------------------------------------------------------------------
 // Workloads
 // -------------------------------------------------------------------------------------------------

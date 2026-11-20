@@ -16,6 +16,25 @@ var (
 )
 
 var segmentRegex = regexp.MustCompile(`^[a-zA-Z0-9_\-\.]+$`)
+var trustDomainRegex = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
+
+// ValidateTrustDomain validates that a trust domain conforms to RFC 1123 DNS hostname specifications.
+func ValidateTrustDomain(td string) error {
+	td = strings.TrimSpace(td)
+	if td == "" {
+		return ErrEmptyTrustDomain
+	}
+	if len(td) < 3 || len(td) > 255 {
+		return errors.New("trust domain length must be between 3 and 255 characters")
+	}
+	if strings.ToLower(td) != td {
+		return errors.New("trust domain must be strictly lowercase")
+	}
+	if !trustDomainRegex.MatchString(td) {
+		return errors.New("trust domain must be a valid DNS hostname (e.g. prod.acme.securemesh)")
+	}
+	return nil
+}
 
 // ID represents a verified SPIFFE workload identity.
 type ID struct {
