@@ -82,6 +82,24 @@ export function App() {
   const [simPath, setSimPath] = useState('/v1/charges');
   const [simResult, setSimResult] = useState<SimulationResult | null>(null);
 
+  // RBAC Permission Gates derived from active role
+  const canWriteWorkloads = ['platform_admin', 'org_owner', 'org_admin', 'security_admin', 'automation_client'].includes(currentUserRole);
+  const canWritePolicies = ['platform_admin', 'org_owner', 'org_admin', 'security_admin'].includes(currentUserRole);
+  const canDeployPolicies = ['platform_admin', 'org_owner', 'org_admin', 'policy_approver'].includes(currentUserRole);
+
+  async function handleSwitchRole(targetRole: string) {
+    try {
+      setErrorMsg(null);
+      const res = await api.switchRole(targetRole);
+      setCurrentUserRole(res.role);
+      setSuccessMsg(`Switched active session role to "${targetRole}". Dynamic permissions updated.`);
+      setTimeout(() => setSuccessMsg(null), 4000);
+      if (currentEnv) refreshData(currentEnv.id);
+    } catch (err: any) {
+      setErrorMsg(`Failed to switch role: ${err.message}`);
+    }
+  }
+
   // Initialize and load default state with periodic telemetry auto-refresh
   useEffect(() => {
     initApp();
@@ -664,12 +682,35 @@ export function App() {
               <RefreshCw style={{ width: '14px', height: '14px' }} />
               Refresh
             </button>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '5px 12px', borderRadius: '8px', backgroundColor: '#1e293b', border: '1px solid #334155' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 10px', borderRadius: '8px', backgroundColor: '#1e293b', border: '1px solid #334155' }}>
               <UserIcon style={{ width: '14px', height: '14px', color: '#38bdf8' }} />
               <span style={{ fontSize: '13px', color: '#f1f5f9', fontWeight: 500 }}>{currentUser.full_name || currentUser.email}</span>
-              <span style={{ fontSize: '11px', padding: '2px 8px', borderRadius: '10px', backgroundColor: '#0284c7', color: '#ffffff', fontWeight: 600 }}>
-                {currentUserRole}
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginLeft: '4px' }}>
+                <span style={{ fontSize: '11px', color: '#94a3b8' }}>Role:</span>
+                <select
+                  value={currentUserRole}
+                  onChange={(e) => handleSwitchRole(e.target.value)}
+                  style={{
+                    backgroundColor: '#0284c7',
+                    color: '#ffffff',
+                    border: 'none',
+                    borderRadius: '6px',
+                    padding: '3px 8px',
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    outline: 'none'
+                  }}
+                  title="Switch Active Session Role (Separation of Duties Testing)"
+                >
+                  <option value="org_admin" style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}>⚙️ Org Admin</option>
+                  <option value="security_admin" style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}>🛡️ Security Admin</option>
+                  <option value="policy_approver" style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}>⚖️ Policy Approver</option>
+                  <option value="auditor" style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}>📋 Auditor</option>
+                  <option value="org_owner" style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}>👑 Org Owner</option>
+                  <option value="platform_admin" style={{ backgroundColor: '#0f172a', color: '#f8fafc' }}>⚡ Platform Admin</option>
+                </select>
+              </div>
             </div>
             <button
               onClick={handleLogout}
@@ -730,6 +771,63 @@ export function App() {
                   Data-plane sidecars operate independently and maintain policy enforcement even during total control plane network partitions.
                 </p>
               </div>
+
+              {/* Sprint 2: RBAC & Four-Eyes Principle Matrix */}
+              <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', padding: '20px', marginBottom: '24px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+                  <h3 style={{ fontSize: '16px', fontWeight: 600, color: '#f8fafc', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Lock style={{ color: '#38bdf8', width: '18px', height: '18px' }} />
+                    Active RBAC Session & Separation of Duties Matrix
+                  </h3>
+                  <span style={{ fontSize: '12px', padding: '3px 10px', borderRadius: '12px', backgroundColor: '#1e293b', border: '1px solid #334155', color: '#94a3b8' }}>
+                    Active Role: <strong style={{ color: '#38bdf8' }}>{currentUserRole}</strong>
+                  </span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', marginBottom: '14px' }}>
+                  <div style={{ backgroundColor: '#090d16', border: '1px solid #1e293b', borderRadius: '6px', padding: '12px' }}>
+                    <div style={{ fontSize: '11px', color: '#94a3b8', marginBottom: '4px' }}>Workload Registration</div>
+                    <div style={{ fontSize: '13px', fontWeight: 600, color: canWriteWorkloads ? '#4ade80' : '#ef4444' }}>
+                      {canWriteWorkloads ? '✓ Authorized' : '✕ Restricted'}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                      {canWriteWorkloads ? 'workload:write granted' : 'Read-only access'}
+                    </div>
+                  </div>
+                  <div style={{ backgroundColor: '#090d16', border: '1px solid #1e293b', borderRadius: '6px', padding: '12px' }}>
+                    <div style={{ fontSize: '11px', color: '#94a3b8', marginBottom: '4px' }}>Policy Authoring (Drafts)</div>
+                    <div style={{ fontSize: '13px', fontWeight: 600, color: canWritePolicies ? '#4ade80' : '#ef4444' }}>
+                      {canWritePolicies ? '✓ Authorized' : '✕ Restricted'}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                      {canWritePolicies ? 'policy:write granted' : 'Dual-control guard'}
+                    </div>
+                  </div>
+                  <div style={{ backgroundColor: '#090d16', border: '1px solid #1e293b', borderRadius: '6px', padding: '12px' }}>
+                    <div style={{ fontSize: '11px', color: '#94a3b8', marginBottom: '4px' }}>Deploy & Rollback (xDS)</div>
+                    <div style={{ fontSize: '13px', fontWeight: 600, color: canDeployPolicies ? '#4ade80' : '#f59e0b' }}>
+                      {canDeployPolicies ? '✓ Authorized' : '✕ Restricted'}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                      {canDeployPolicies ? 'policy:deploy granted' : 'Requires Policy Approver'}
+                    </div>
+                  </div>
+                  <div style={{ backgroundColor: '#090d16', border: '1px solid #1e293b', borderRadius: '6px', padding: '12px' }}>
+                    <div style={{ fontSize: '11px', color: '#94a3b8', marginBottom: '4px' }}>Audit & Telemetry</div>
+                    <div style={{ fontSize: '13px', fontWeight: 600, color: '#4ade80' }}>
+                      ✓ Authorized
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                      audit:read & telemetry:read
+                    </div>
+                  </div>
+                </div>
+                <div style={{ fontSize: '12px', color: '#94a3b8', backgroundColor: '#090d16', borderRadius: '6px', padding: '10px 14px', borderLeft: '3px solid #38bdf8' }}>
+                  <strong>Four-Eyes Dual Control:</strong> To eliminate unauthorized production policy changes, 
+                  <code style={{ color: '#38bdf8', padding: '1px 4px' }}>security_admin</code> can author policies and test them in the dry-run simulator, 
+                  while only <code style={{ color: '#38bdf8', padding: '1px 4px' }}>policy_approver</code> has deployment privileges. 
+                  Use the role switcher in the header to simulate each persona live.
+                </div>
+              </div>
             </div>
           )}
 
@@ -742,11 +840,27 @@ export function App() {
                   <p style={{ fontSize: '13px', color: '#94a3b8' }}>Cryptographic SPIFFE identities registered in trust domain {currentEnv?.trust_domain}</p>
                 </div>
                 <button
+                  disabled={!canWriteWorkloads}
                   onClick={() => {
+                    if (!canWriteWorkloads) return;
                     setWorkloadError(null);
                     setIsWorkloadModalOpen(true);
                   }}
-                  style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#0284c7', color: '#fff', border: 'none', borderRadius: '6px', padding: '8px 16px', fontWeight: 600, cursor: 'pointer', fontSize: '14px' }}
+                  title={!canWriteWorkloads ? "Requires Security Admin or Org Admin role (Separation of Duties)" : "Register Workload"}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    backgroundColor: canWriteWorkloads ? '#0284c7' : '#334155',
+                    color: canWriteWorkloads ? '#fff' : '#94a3b8',
+                    border: 'none',
+                    borderRadius: '6px',
+                    padding: '8px 16px',
+                    fontWeight: 600,
+                    cursor: canWriteWorkloads ? 'pointer' : 'not-allowed',
+                    fontSize: '14px',
+                    opacity: canWriteWorkloads ? 1 : 0.6
+                  }}
                 >
                   <PlusCircle style={{ width: '16px', height: '16px' }} />
                   Register Workload
@@ -824,11 +938,27 @@ export function App() {
                   <p style={{ fontSize: '13px', color: '#94a3b8' }}>Declarative communication authorization rules with Envoy xDS compilation</p>
                 </div>
                 <button
+                  disabled={!canWritePolicies}
                   onClick={() => {
+                    if (!canWritePolicies) return;
                     setPolicyError(null);
                     setIsPolicyModalOpen(true);
                   }}
-                  style={{ display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: '#0284c7', color: '#fff', border: 'none', borderRadius: '6px', padding: '8px 16px', fontWeight: 600, cursor: 'pointer', fontSize: '14px' }}
+                  title={!canWritePolicies ? "Requires Security Admin or Org Admin role (Separation of Duties: Policy Approver/Auditor cannot author policies)" : "Create Policy Draft"}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    backgroundColor: canWritePolicies ? '#0284c7' : '#334155',
+                    color: canWritePolicies ? '#fff' : '#94a3b8',
+                    border: 'none',
+                    borderRadius: '6px',
+                    padding: '8px 16px',
+                    fontWeight: 600,
+                    cursor: canWritePolicies ? 'pointer' : 'not-allowed',
+                    fontSize: '14px',
+                    opacity: canWritePolicies ? 1 : 0.6
+                  }}
                 >
                   <PlusCircle style={{ width: '16px', height: '16px' }} />
                   Create Policy Draft
@@ -839,8 +969,20 @@ export function App() {
                 <div style={{ padding: '40px', textAlign: 'center', backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', color: '#64748b' }}>
                   <p style={{ marginBottom: '12px', fontSize: '15px' }}>No policies created yet.</p>
                   <button
-                    onClick={() => setIsPolicyModalOpen(true)}
-                    style={{ backgroundColor: '#0284c7', color: '#fff', border: 'none', borderRadius: '6px', padding: '8px 16px', fontWeight: 600, cursor: 'pointer', fontSize: '13px' }}
+                    disabled={!canWritePolicies}
+                    onClick={() => { if (canWritePolicies) setIsPolicyModalOpen(true); }}
+                    title={!canWritePolicies ? "Requires Security Admin or Org Admin role" : "Create Policy Draft"}
+                    style={{
+                      backgroundColor: canWritePolicies ? '#0284c7' : '#334155',
+                      color: canWritePolicies ? '#fff' : '#94a3b8',
+                      border: 'none',
+                      borderRadius: '6px',
+                      padding: '8px 16px',
+                      fontWeight: 600,
+                      cursor: canWritePolicies ? 'pointer' : 'not-allowed',
+                      fontSize: '13px',
+                      opacity: canWritePolicies ? 1 : 0.6
+                    }}
                   >
                     + Create Your First Policy
                   </button>
@@ -860,14 +1002,38 @@ export function App() {
                       </div>
                       <div style={{ display: 'flex', gap: '8px' }}>
                         <button
-                          onClick={() => handleDeployPolicy(p.id)}
-                          style={{ backgroundColor: '#059669', color: '#fff', border: 'none', borderRadius: '4px', padding: '6px 12px', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
+                          disabled={!canDeployPolicies}
+                          onClick={() => { if (canDeployPolicies) handleDeployPolicy(p.id); }}
+                          title={!canDeployPolicies ? "Requires Policy Approver role — Four-Eyes Separation of Duties prevents Security Admins from deploying policies directly" : "Compile & Deploy to Envoy xDS"}
+                          style={{
+                            backgroundColor: canDeployPolicies ? '#059669' : '#1e293b',
+                            color: canDeployPolicies ? '#fff' : '#64748b',
+                            border: canDeployPolicies ? 'none' : '1px solid #334155',
+                            borderRadius: '4px',
+                            padding: '6px 12px',
+                            fontSize: '12px',
+                            fontWeight: 600,
+                            cursor: canDeployPolicies ? 'pointer' : 'not-allowed',
+                            opacity: canDeployPolicies ? 1 : 0.6
+                          }}
                         >
                           Compile & Deploy (xDS)
                         </button>
                         <button
-                          onClick={() => handleRollbackPolicy(p.id)}
-                          style={{ backgroundColor: '#475569', color: '#fff', border: 'none', borderRadius: '4px', padding: '6px 12px', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
+                          disabled={!canDeployPolicies}
+                          onClick={() => { if (canDeployPolicies) handleRollbackPolicy(p.id); }}
+                          title={!canDeployPolicies ? "Requires Policy Approver role (Four-Eyes Principle)" : "Rollback to Previous Version"}
+                          style={{
+                            backgroundColor: canDeployPolicies ? '#475569' : '#1e293b',
+                            color: canDeployPolicies ? '#fff' : '#64748b',
+                            border: canDeployPolicies ? 'none' : '1px solid #334155',
+                            borderRadius: '4px',
+                            padding: '6px 12px',
+                            fontSize: '12px',
+                            fontWeight: 600,
+                            cursor: canDeployPolicies ? 'pointer' : 'not-allowed',
+                            opacity: canDeployPolicies ? 1 : 0.6
+                          }}
                         >
                           Rollback
                         </button>

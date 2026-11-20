@@ -1,6 +1,6 @@
 import { 
   Organization, Environment, Workload, Policy, SecurityEvent, AuditEvent, SimulationResult,
-  AuthResponse, UserProfileResponse 
+  AuthResponse, UserProfileResponse, RoleDefinition 
 } from './types';
 
 // In-memory token storage with safe sessionStorage fallback for session persistence
@@ -65,6 +65,19 @@ export const api = {
 
   async getMe(): Promise<UserProfileResponse> {
     return request<UserProfileResponse>('/v1/auth/me');
+  },
+
+  listRoles(): Promise<RoleDefinition[]> {
+    return request<RoleDefinition[]>('/v1/auth/roles');
+  },
+
+  async switchRole(role: string): Promise<AuthResponse> {
+    const res = await request<AuthResponse>('/v1/auth/switch-role', {
+      method: 'POST',
+      body: JSON.stringify({ role }),
+    });
+    setSessionToken(res.access_token);
+    return res;
   },
 
   logout(): void {

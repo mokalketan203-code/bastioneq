@@ -70,6 +70,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	// Authentication Endpoints
 	mux.HandleFunc("/v1/auth/register", authH.Register)
 	mux.HandleFunc("/v1/auth/login", authH.Login)
+	mux.HandleFunc("/v1/auth/roles", authH.ListRoles)
 
 	// Public Auth Helper (Issues tokens for development/testing - backward compatibility)
 	mux.HandleFunc("/v1/auth/token", func(w http.ResponseWriter, r *http.Request) {
@@ -109,9 +110,12 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 
 	authMiddleware := middleware.AuthMiddleware(s.tokenManager)
 
-	// User Profile
+	// User Profile & Role Switching
 	mux.HandleFunc("/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
 		authMiddleware(http.HandlerFunc(authH.Me)).ServeHTTP(w, r)
+	})
+	mux.HandleFunc("/v1/auth/switch-role", func(w http.ResponseWriter, r *http.Request) {
+		authMiddleware(http.HandlerFunc(authH.SwitchRole)).ServeHTTP(w, r)
 	})
 
 	// Organizations

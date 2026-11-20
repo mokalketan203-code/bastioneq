@@ -15,7 +15,17 @@ import (
 	"github.com/securemesh/securemesh/internal/policy"
 )
 
-func setupMockControlPlane(t *testing.T) *httptest.Server {
+type inMemoryTransport struct {
+	handler http.Handler
+}
+
+func (t *inMemoryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	rec := httptest.NewRecorder()
+	t.handler.ServeHTTP(rec, req)
+	return rec.Result(), nil
+}
+
+func setupMockControlPlane(t *testing.T) (string, *http.Client) {
 	t.Helper()
 
 	now := time.Now().UTC()
@@ -126,17 +136,19 @@ func setupMockControlPlane(t *testing.T) *httptest.Server {
 		_ = json.NewEncoder(w).Encode(outcome)
 	})
 
-	return httptest.NewServer(mux)
+	return "http://cli-test.local", &http.Client{
+		Transport: &inMemoryTransport{handler: mux},
+	}
 }
 
 func TestCLI_Health(t *testing.T) {
-	srv := setupMockControlPlane(t)
-	defer srv.Close()
+	baseURL, httpClient := setupMockControlPlane(t)
 
 	cfg := cli.Config{
-		BaseURL:      srv.URL,
+		BaseURL:      baseURL,
 		Token:        "test-token",
 		OutputFormat: "table",
+		HTTPClient:   httpClient,
 	}
 	client := cli.NewClient(cfg)
 
@@ -170,13 +182,13 @@ func TestCLI_Health(t *testing.T) {
 }
 
 func TestCLI_Workloads(t *testing.T) {
-	srv := setupMockControlPlane(t)
-	defer srv.Close()
+	baseURL, httpClient := setupMockControlPlane(t)
 
 	cfg := cli.Config{
-		BaseURL:      srv.URL,
+		BaseURL:      baseURL,
 		Token:        "test-token",
 		OutputFormat: "table",
+		HTTPClient:   httpClient,
 	}
 	client := cli.NewClient(cfg)
 
@@ -221,13 +233,13 @@ func TestCLI_Workloads(t *testing.T) {
 }
 
 func TestCLI_PoliciesAndSimulation(t *testing.T) {
-	srv := setupMockControlPlane(t)
-	defer srv.Close()
+	baseURL, httpClient := setupMockControlPlane(t)
 
 	cfg := cli.Config{
-		BaseURL:      srv.URL,
+		BaseURL:      baseURL,
 		Token:        "test-token",
 		OutputFormat: "table",
+		HTTPClient:   httpClient,
 	}
 	client := cli.NewClient(cfg)
 

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -216,11 +217,118 @@ var rolePermissions = map[string]map[string]bool{
 		PermPolicyRead: true,
 		PermAuditRead: true,
 	},
+	models.RoleSupportOperator: {
+		PermOrgRead: true,
+		PermEnvRead: true,
+		PermWorkloadRead: true,
+		PermPolicyRead: true,
+		PermAuditRead: true,
+	},
+	models.RoleBillingAdmin: {
+		PermOrgRead: true,
+	},
 	models.RoleAutomationClient: {
 		PermWorkloadRead:  true,
 		PermWorkloadWrite: true,
 		PermPolicyRead:    true,
 	},
+}
+
+// RoleDefinition provides human-readable metadata, description, and permission grant lists for RBAC.
+type RoleDefinition struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Permissions []string `json:"permissions"`
+}
+
+var roleCatalog = []RoleDefinition{
+	{
+		ID:          models.RolePlatformAdmin,
+		Name:        "Platform Administrator",
+		Description: "Global cluster and multi-tenant administrator with unconstrained capabilities across all resources",
+		Permissions: []string{PermOrgRead, PermOrgWrite, PermEnvRead, PermEnvWrite, PermWorkloadRead, PermWorkloadWrite, PermPolicyRead, PermPolicyWrite, PermPolicyDeploy, PermAuditRead, PermPlatformAdmin},
+	},
+	{
+		ID:          models.RoleOrgOwner,
+		Name:        "Organization Owner",
+		Description: "Primary tenant owner with full access to tenant workloads, environments, policies, and deployments",
+		Permissions: []string{PermOrgRead, PermOrgWrite, PermEnvRead, PermEnvWrite, PermWorkloadRead, PermWorkloadWrite, PermPolicyRead, PermPolicyWrite, PermPolicyDeploy, PermAuditRead},
+	},
+	{
+		ID:          models.RoleOrgAdmin,
+		Name:        "Organization Administrator",
+		Description: "Tenant administrator managing workloads, security policies, and environment infrastructure",
+		Permissions: []string{PermOrgRead, PermOrgWrite, PermEnvRead, PermEnvWrite, PermWorkloadRead, PermWorkloadWrite, PermPolicyRead, PermPolicyWrite, PermPolicyDeploy, PermAuditRead},
+	},
+	{
+		ID:          models.RoleSecurityAdmin,
+		Name:        "Security Administrator",
+		Description: "Zero-trust policy author and workload identity manager. Cannot deploy to production (separation of duties)",
+		Permissions: []string{PermOrgRead, PermEnvRead, PermWorkloadRead, PermWorkloadWrite, PermPolicyRead, PermPolicyWrite, PermAuditRead},
+	},
+	{
+		ID:          models.RolePolicyApprover,
+		Name:        "Policy Approver",
+		Description: "Authorized to approve, deploy, and rollback compiled Envoy policies. Cannot edit policy rules (dual control)",
+		Permissions: []string{PermOrgRead, PermEnvRead, PermWorkloadRead, PermPolicyRead, PermPolicyDeploy, PermAuditRead},
+	},
+	{
+		ID:          models.RoleAuditor,
+		Name:        "Compliance Auditor",
+		Description: "Read-only inspection of workloads, active zero-trust policies, and tamper-resistant audit logs",
+		Permissions: []string{PermOrgRead, PermEnvRead, PermWorkloadRead, PermPolicyRead, PermAuditRead},
+	},
+	{
+		ID:          models.RoleSupportOperator,
+		Name:        "Support Operator",
+		Description: "Read-only diagnostic access to environments, workloads, and policies for issue resolution",
+		Permissions: []string{PermOrgRead, PermEnvRead, PermWorkloadRead, PermPolicyRead, PermAuditRead},
+	},
+	{
+		ID:          models.RoleBillingAdmin,
+		Name:        "Billing Administrator",
+		Description: "Financial visibility into organization subscription plan and quotas",
+		Permissions: []string{PermOrgRead},
+	},
+	{
+		ID:          models.RoleAutomationClient,
+		Name:        "Automation Client",
+		Description: "Machine-to-machine service principal for automated CI/CD workload discovery and policy sync",
+		Permissions: []string{PermWorkloadRead, PermWorkloadWrite, PermPolicyRead},
+	},
+}
+
+// ListRoleDefinitions returns the catalog of all supported RBAC roles.
+func ListRoleDefinitions() []RoleDefinition {
+	out := make([]RoleDefinition, len(roleCatalog))
+	copy(out, roleCatalog)
+	return out
+}
+
+// GetRoleDefinition returns the definition for a specific role or error if not found.
+func GetRoleDefinition(roleID string) (*RoleDefinition, error) {
+	for _, r := range roleCatalog {
+		if r.ID == roleID {
+			return &r, nil
+		}
+	}
+	return nil, fmt.Errorf("role '%s' not found", roleID)
+}
+
+// GetRolePermissions returns all permissions granted to a given role.
+func GetRolePermissions(role string) []string {
+	perms, ok := rolePermissions[role]
+	if !ok {
+		return nil
+	}
+	var out []string
+	for p, granted := range perms {
+		if granted {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // HasPermission checks if a given role possesses the required permission.

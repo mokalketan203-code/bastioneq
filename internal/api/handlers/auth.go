@@ -368,3 +368,91 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 		IsPlatformAdmin: claims.IsPlatformAdmin,
 	})
 }
+
+// ListRoles returns the registry of supported RBAC roles and their associated permissions.
+func (h *AuthHandler) ListRoles(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+		return
+	}
+	WriteJSON(w, http.StatusOK, auth.ListRoleDefinitions())
+}
+
+type SwitchRoleRequest struct {
+	Role string `json:"role"`
+}
+
+// SwitchRole allows an authenticated operator to switch their active session role.
+// If the caller is an org owner, org admin, or platform admin, they can evaluate any role in the tenant context.
+func (h *AuthHandler) SwitchRole(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+		return
+	}
+
+	claims := middleware.GetClaims(r.Context())
+	if claims == nil {
+		WriteError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required")
+		return
+	}
+
+	var req SwitchRoleRequest
+	if err := ReadJSON(r, &req); err != nil {
+		WriteError(w, r, http.StatusBadRequest, "INVALID_REQUEST_BODY", "Malformed or unparseable JSON body")
+		return
+	}
+
+	targetRole := strings.TrimSpace(req.Role)
+	roleDef, err := auth.GetRoleDefinition(targetRole)
+	if err != nil {
+		WriteError(w, r, http.StatusBadRequest, "INVALID_ROLE", fmt.Sprintf("Role '%s' is not a recognized SecureMesh role", targetRole))
+		return
+	}
+
+	user, err := h.store.GetUser(r.Context(), claims.UserID)
+	if err != nil {
+		WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "User not found")
+		return
+	}
+
+	// Verify tenant context
+	var targetOrg *models.Organization
+	if claims.OrganizationID != "" {
+		targetOrg, err = h.store.GetOrganization(r.Context(), claims.OrganizationID)
+		if err != nil {
+			WriteError(w, r, http.StatusNotFound, "ORG_NOT_FOUND", "Active organization not found")
+			return
+		}
+
+		// Ensure user has valid membership
+		mem, err := h.store.GetOrganizationMembership(r.Context(), claims.OrganizationID, user.ID)
+		if err != nil && !user.IsPlatformAdmin {
+			WriteError(w, r, http.StatusForbidden, "FORBIDDEN", "User is not a member of the active organization")
+			return
+		}
+
+		// If user is not platform admin, org owner, or org admin, they can only switch to their actual membership role
+		if !user.IsPlatformAdmin && mem != nil && mem.RoleID != models.RoleOrgOwner && mem.RoleID != models.RoleOrgAdmin {
+			if targetRole != mem.RoleID {
+				WriteError(w, r, http.StatusForbidden, "FORBIDDEN", fmt.Sprintf("User cannot assume role '%s'; user is assigned '%s'", targetRole, mem.RoleID))
+				return
+			}
+		}
+	}
+
+	// Generate new token with requested role
+	token, err := h.tokenManager.GenerateToken(user.ID, claims.OrganizationID, roleDef.ID, user.IsPlatformAdmin, 24*time.Hour)
+	if err != nil {
+		WriteError(w, r, http.StatusInternalServerError, "TOKEN_ERROR", "Failed to issue new session token")
+		return
+	}
+
+	WriteJSON(w, http.StatusOK, AuthResponse{
+		AccessToken:  token,
+		TokenType:    "Bearer",
+		ExpiresIn:    86400,
+		User:         user,
+		Organization: targetOrg,
+		Role:         roleDef.ID,
+	})
+}

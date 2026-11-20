@@ -1,3 +1,10 @@
+export interface RoleDefinition {
+  id: string;
+  name: string;
+  description: string;
+  permissions: string[];
+}
+
 export interface User {
   id: string;
   email: string;
