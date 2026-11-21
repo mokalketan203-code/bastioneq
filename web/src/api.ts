@@ -1,5 +1,5 @@
 import { 
-  Organization, Environment, Workload, Policy, SecurityEvent, AuditEvent, SimulationResult,
+  Organization, Environment, Workload, Policy, PolicyVersion, EnvoyCompilationResult, SecurityEvent, AuditEvent, SimulationResult,
   AuthResponse, UserProfileResponse, RoleDefinition, OrganizationMember, Invitation 
 } from './types';
 
@@ -121,16 +121,31 @@ export const api = {
 
   // Policies
   createPolicy: (data: any) => request<Policy>('/v1/policies', { method: 'POST', body: JSON.stringify(data) }),
+  getPolicy: (policyId: string) => request<Policy>(`/v1/policies/${policyId}`),
+  updatePolicy: (policyId: string, data: { name?: string; description?: string; rules: any[]; change_summary?: string }) =>
+    request<Policy>(`/v1/policies/${policyId}`, { method: 'PUT', body: JSON.stringify(data) }),
   listPolicies: (envId?: string) =>
     request<Policy[]>(envId ? `/v1/policies?environment_id=${envId}` : '/v1/policies'),
+  listPolicyVersions: (policyId: string) =>
+    request<PolicyVersion[]>(`/v1/policies/${policyId}/versions`),
+  getPolicyVersion: (policyId: string, versionNumber: number) =>
+    request<PolicyVersion>(`/v1/policies/${policyId}/versions/${versionNumber}`),
+  compilePolicy: (policyId: string) =>
+    request<EnvoyCompilationResult>(`/v1/policies/${policyId}/compile`, { method: 'POST' }),
   validatePolicy: (policyId: string) =>
     request<{ valid: boolean; conflicts?: string[]; errors?: string[] }>(`/v1/policies/${policyId}/validate`, { method: 'POST' }),
   simulatePolicy: (policyId: string, req: any) =>
     request<SimulationResult>(`/v1/policies/${policyId}/simulate`, { method: 'POST', body: JSON.stringify(req) }),
   deployPolicy: (policyId: string) =>
-    request<{ status: string; config_hash: string }>(`/v1/policies/${policyId}/deployments`, { method: 'POST' }),
-  rollbackPolicy: (policyId: string) =>
-    request<{ status: string; rolled_back_to_version: number }>(`/v1/policies/${policyId}/rollback`, { method: 'POST' }),
+    request<{ status: string; config_hash: string; envoy_bundle?: any }>(`/v1/policies/${policyId}/deployments`, { method: 'POST' }),
+  rollbackPolicy: (policyId: string, targetVersion?: number) =>
+    request<{ status: string; rolled_back_to_version: number; deployment_id?: string; config_hash?: string; envoy_bundle?: any }>(
+      `/v1/policies/${policyId}/rollback`,
+      {
+        method: 'POST',
+        body: targetVersion ? JSON.stringify({ target_version: targetVersion }) : undefined,
+      }
+    ),
 
   // Telemetry & Auditing
   listSecurityEvents: (envId?: string) =>

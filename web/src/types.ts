@@ -83,6 +83,27 @@ export interface Policy {
   updated_at: string;
 }
 
+export interface PolicyVersion {
+  id: string;
+  policy_id: string;
+  version: number;
+  rules: PolicyRule[];
+  compiled_hash: string;
+  compiled_xds?: any;
+  created_by?: string;
+  change_summary?: string;
+  created_at: string;
+}
+
+export interface EnvoyCompilationResult {
+  version: string;
+  organization_id: string;
+  environment_id: string;
+  config_hash: string;
+  envoy_rbac: Record<string, any>;
+  tls_context: Record<string, any>;
+}
+
 export interface SecurityEvent {
   id: string;
   timestamp: string;

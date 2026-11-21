@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -345,18 +346,27 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	})
 
 	mux.HandleFunc("/v1/policies/", func(w http.ResponseWriter, r *http.Request) {
-		path := strings.TrimPrefix(r.URL.Path, "/v1/policies/")
+		path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/policies/"), "/")
+		if path == "" {
+			handlers.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Policy ID required")
+			return
+		}
 		parts := strings.Split(path, "/")
 		policyID := parts[0]
 
 		if len(parts) == 1 {
-			if r.Method != http.MethodGet {
+			switch r.Method {
+			case http.MethodGet:
+				authMiddleware(middleware.RequirePermission(auth.PermPolicyRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					policyH.GetPolicy(w, r, policyID)
+				}))).ServeHTTP(w, r)
+			case http.MethodPut, http.MethodPatch:
+				authMiddleware(middleware.RequirePermission(auth.PermPolicyWrite)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					policyH.UpdatePolicy(w, r, policyID)
+				}))).ServeHTTP(w, r)
+			default:
 				handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
-				return
 			}
-			authMiddleware(middleware.RequirePermission(auth.PermPolicyRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				policyH.GetPolicy(w, r, policyID)
-			}))).ServeHTTP(w, r)
 			return
 		}
 
@@ -378,6 +388,41 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 			authMiddleware(middleware.RequirePermission(auth.PermPolicyRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				policyH.SimulatePolicy(w, r, policyID)
 			}))).ServeHTTP(w, r)
+		case "compile":
+			if r.Method != http.MethodPost && r.Method != http.MethodGet {
+				handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Only POST or GET allowed")
+				return
+			}
+			authMiddleware(middleware.RequirePermission(auth.PermPolicyRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				policyH.CompilePolicy(w, r, policyID)
+			}))).ServeHTTP(w, r)
+		case "versions":
+			if len(parts) == 2 {
+				if r.Method != http.MethodGet {
+					handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Only GET allowed")
+					return
+				}
+				authMiddleware(middleware.RequirePermission(auth.PermPolicyRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					policyH.ListPolicyVersions(w, r, policyID)
+				}))).ServeHTTP(w, r)
+				return
+			}
+			if len(parts) == 3 {
+				if r.Method != http.MethodGet {
+					handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Only GET allowed")
+					return
+				}
+				vNum, err := strconv.Atoi(parts[2])
+				if err != nil {
+					handlers.WriteError(w, r, http.StatusBadRequest, "INVALID_VERSION", "Version must be an integer")
+					return
+				}
+				authMiddleware(middleware.RequirePermission(auth.PermPolicyRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					policyH.GetPolicyVersion(w, r, policyID, vNum)
+				}))).ServeHTTP(w, r)
+				return
+			}
+			handlers.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Endpoint not found")
 		case "deployments":
 			if r.Method != http.MethodPost {
 				handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Only POST allowed")

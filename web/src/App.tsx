@@ -2,11 +2,12 @@ import { useState, useEffect } from 'react';
 import { 
   Shield, Server, Lock, FileText, AlertTriangle, 
   CheckCircle, Play, Building, Activity, RefreshCw, X, PlusCircle,
-  LogOut, User as UserIcon, ArrowRight, UserPlus, Users, Mail, Trash2, Copy, Check
+  LogOut, User as UserIcon, ArrowRight, UserPlus, Users, Mail, Trash2, Copy, Check,
+  History, Code, Edit3, RotateCcw
 } from 'lucide-react';
 import { api, getSessionToken } from './api';
 import { 
-  Organization, Environment, Workload, Policy, SecurityEvent, 
+  Organization, Environment, Workload, Policy, PolicyVersion, EnvoyCompilationResult, SecurityEvent, 
   AuditEvent, SimulationResult, PolicyRule, User, OrganizationMember, Invitation 
 } from './types';
 
@@ -92,6 +93,30 @@ export function App() {
   const [rulePaths, setRulePaths] = useState('/v1/items, /v1/status');
   const [ruleAction, setRuleAction] = useState<'ALLOW' | 'DENY'>('ALLOW');
   const [policyError, setPolicyError] = useState<string | null>(null);
+
+  // Sprint 5: Version History & xDS Preview State
+  const [isVersionModalOpen, setIsVersionModalOpen] = useState(false);
+  const [selectedPolicyForVersions, setSelectedPolicyForVersions] = useState<Policy | null>(null);
+  const [policyVersions, setPolicyVersions] = useState<PolicyVersion[]>([]);
+  const [isLoadingVersions, setIsLoadingVersions] = useState(false);
+  const [compiledXDS, setCompiledXDS] = useState<EnvoyCompilationResult | null>(null);
+  const [activeVersionModalTab, setActiveVersionModalTab] = useState<'history' | 'xds'>('history');
+  const [copiedXDS, setCopiedXDS] = useState(false);
+
+  // Sprint 5: Edit Policy State
+  const [isEditPolicyModalOpen, setIsEditPolicyModalOpen] = useState(false);
+  const [editingPolicy, setEditingPolicy] = useState<Policy | null>(null);
+  const [editPolicyName, setEditPolicyName] = useState('');
+  const [editPolicyDesc, setEditPolicyDesc] = useState('');
+  const [editChangeSummary, setEditChangeSummary] = useState('');
+  const [editRuleSource, setEditRuleSource] = useState('');
+  const [editRuleDest, setEditRuleDest] = useState('');
+  const [editRuleProtocol, setEditRuleProtocol] = useState<'http' | 'grpc' | 'tcp'>('http');
+  const [editRuleMethods, setEditRuleMethods] = useState<string[]>(['POST', 'GET']);
+  const [editRulePaths, setEditRulePaths] = useState('');
+  const [editRuleAction, setEditRuleAction] = useState<'ALLOW' | 'DENY'>('ALLOW');
+  const [editPolicyError, setEditPolicyError] = useState<string | null>(null);
+  const [isUpdatingPolicy, setIsUpdatingPolicy] = useState(false);
 
   // Simulation Form State
   const [selectedPolicyId, setSelectedPolicyId] = useState<string>('');
@@ -552,12 +577,111 @@ export function App() {
     }
   }
 
-  // Rollback Policy to Previous Version
-  async function handleRollbackPolicy(policyId: string) {
+  // Sprint 5: Open Version History & Envoy xDS Modal
+  async function openVersionHistoryModal(pol: Policy) {
+    setSelectedPolicyForVersions(pol);
+    setIsVersionModalOpen(true);
+    setIsLoadingVersions(true);
+    setActiveVersionModalTab('history');
+    setCompiledXDS(null);
     try {
-      const res = await api.rollbackPolicy(policyId);
+      const [versions, xds] = await Promise.all([
+        api.listPolicyVersions(pol.id),
+        api.compilePolicy(pol.id)
+      ]);
+      setPolicyVersions(versions);
+      setCompiledXDS(xds);
+    } catch (e: any) {
+      setErrorMsg(`Failed to load policy versions or xDS: ${e.message}`);
+    } finally {
+      setIsLoadingVersions(false);
+    }
+  }
+
+  // Sprint 5: Open Edit Policy Draft Modal
+  function openEditPolicyModal(pol: Policy) {
+    setEditingPolicy(pol);
+    setEditPolicyName(pol.name);
+    setEditPolicyDesc(pol.description || '');
+    setEditChangeSummary(`Revision ${pol.current_version + 1} rule update`);
+    if (pol.rules && pol.rules.length > 0) {
+      const firstRule = pol.rules[0];
+      setEditRuleSource(firstRule.source_spiffe_id);
+      setEditRuleDest(firstRule.destination_spiffe_id);
+      setEditRuleProtocol(firstRule.protocol);
+      setEditRuleMethods(firstRule.methods && firstRule.methods.length > 0 ? firstRule.methods : ['POST', 'GET']);
+      setEditRulePaths(firstRule.paths ? firstRule.paths.join(', ') : '');
+      setEditRuleAction(firstRule.action);
+    } else {
+      setEditRuleSource(`spiffe://${currentEnv?.trust_domain || 'domain'}/ns/prod/sa/order-service`);
+      setEditRuleDest(`spiffe://${currentEnv?.trust_domain || 'domain'}/ns/prod/sa/payment-service`);
+      setEditRuleProtocol('http');
+      setEditRuleMethods(['POST', 'GET']);
+      setEditRulePaths('/v1/charges, /v1/refunds');
+      setEditRuleAction('ALLOW');
+    }
+    setEditPolicyError(null);
+    setIsEditPolicyModalOpen(true);
+  }
+
+  // Sprint 5: Submit Edit Policy
+  async function handleEditPolicySubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingPolicy) return;
+    setIsUpdatingPolicy(true);
+    setEditPolicyError(null);
+
+    const parsedPaths = editRulePaths
+      .split(',')
+      .map(p => p.trim())
+      .filter(p => p.length > 0);
+
+    const rules: PolicyRule[] = [
+      {
+        source_spiffe_id: editRuleSource.trim(),
+        destination_spiffe_id: editRuleDest.trim(),
+        protocol: editRuleProtocol,
+        methods: editRuleMethods,
+        paths: parsedPaths.length > 0 ? parsedPaths : ['*'],
+        action: editRuleAction,
+      }
+    ];
+
+    try {
+      const updated = await api.updatePolicy(editingPolicy.id, {
+        name: editPolicyName.trim(),
+        description: editPolicyDesc.trim(),
+        change_summary: editChangeSummary.trim(),
+        rules,
+      });
+
+      setSuccessMsg(`Policy '${updated.name}' updated to Version ${updated.current_version}! New Envoy xDS bundle compiled.`);
+      setIsEditPolicyModalOpen(false);
+      if (currentEnv) refreshData(currentEnv.id);
+      setTimeout(() => setSuccessMsg(null), 5000);
+    } catch (err: any) {
+      setEditPolicyError(err.message || 'Failed to update policy rules.');
+    } finally {
+      setIsUpdatingPolicy(false);
+    }
+  }
+
+  // Rollback Policy to Previous or Targeted Version
+  async function handleRollbackPolicy(policyId: string, targetVersion?: number) {
+    try {
+      const res = await api.rollbackPolicy(policyId, targetVersion);
       setSuccessMsg(`Policy successfully rolled back to Version ${res.rolled_back_to_version}!`);
       if (currentEnv) refreshData(currentEnv.id);
+      if (selectedPolicyForVersions && selectedPolicyForVersions.id === policyId) {
+        // Refresh version modal content
+        const [versions, xds] = await Promise.all([
+          api.listPolicyVersions(policyId),
+          api.compilePolicy(policyId)
+        ]);
+        setPolicyVersions(versions);
+        setCompiledXDS(xds);
+        setSelectedPolicyForVersions(prev => prev ? { ...prev, current_version: res.rolled_back_to_version, status: 'rolled_back' } : null);
+      }
       setTimeout(() => setSuccessMsg(null), 5000);
     } catch (e: any) {
       setErrorMsg(`Rollback failed: ${e.message}`);
@@ -1216,11 +1340,58 @@ export function App() {
                         <span style={{ marginLeft: '12px', padding: '2px 8px', borderRadius: '10px', fontSize: '11px', backgroundColor: '#1e293b', color: '#38bdf8' }}>
                           Version {p.current_version}
                         </span>
-                        <span style={{ marginLeft: '8px', padding: '2px 8px', borderRadius: '10px', fontSize: '11px', backgroundColor: p.status === 'deployed' ? '#064e3b' : '#312e81', color: p.status === 'deployed' ? '#34d399' : '#818cf8' }}>
+                        <span style={{
+                          marginLeft: '8px',
+                          padding: '2px 8px',
+                          borderRadius: '10px',
+                          fontSize: '11px',
+                          backgroundColor: p.status === 'deployed' ? '#064e3b' : p.status === 'rolled_back' ? '#78350f' : '#312e81',
+                          color: p.status === 'deployed' ? '#34d399' : p.status === 'rolled_back' ? '#fbbf24' : '#818cf8'
+                        }}>
                           {p.status.toUpperCase()}
                         </span>
                       </div>
-                      <div style={{ display: 'flex', gap: '8px' }}>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        <button
+                          onClick={() => openVersionHistoryModal(p)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            backgroundColor: '#1e293b',
+                            color: '#38bdf8',
+                            border: '1px solid #334155',
+                            borderRadius: '4px',
+                            padding: '6px 12px',
+                            fontSize: '12px',
+                            fontWeight: 600,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <History style={{ width: '13px', height: '13px' }} />
+                          Versions & xDS
+                        </button>
+                        {canWritePolicies && (
+                          <button
+                            onClick={() => openEditPolicyModal(p)}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              backgroundColor: '#1e293b',
+                              color: '#cbd5e1',
+                              border: '1px solid #334155',
+                              borderRadius: '4px',
+                              padding: '6px 12px',
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              cursor: 'pointer'
+                            }}
+                          >
+                            <Edit3 style={{ width: '13px', height: '13px' }} />
+                            Edit Rules
+                          </button>
+                        )}
                         <button
                           disabled={!canDeployPolicies}
                           onClick={() => { if (canDeployPolicies) handleDeployPolicy(p.id); }}
@@ -1237,13 +1408,16 @@ export function App() {
                             opacity: canDeployPolicies ? 1 : 0.6
                           }}
                         >
-                          Compile & Deploy (xDS)
+                          Deploy (xDS)
                         </button>
                         <button
                           disabled={!canDeployPolicies}
                           onClick={() => { if (canDeployPolicies) handleRollbackPolicy(p.id); }}
                           title={!canDeployPolicies ? "Requires Policy Approver role (Four-Eyes Principle)" : "Rollback to Previous Version"}
                           style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px',
                             backgroundColor: canDeployPolicies ? '#475569' : '#1e293b',
                             color: canDeployPolicies ? '#fff' : '#64748b',
                             border: canDeployPolicies ? 'none' : '1px solid #334155',
@@ -1255,6 +1429,7 @@ export function App() {
                             opacity: canDeployPolicies ? 1 : 0.6
                           }}
                         >
+                          <RotateCcw style={{ width: '12px', height: '12px' }} />
                           Rollback
                         </button>
                       </div>
@@ -2207,6 +2382,427 @@ export function App() {
                   style={{ padding: '8px 16px', backgroundColor: '#0284c7', border: 'none', borderRadius: '4px', color: '#ffffff', fontWeight: 600, fontSize: '13px', cursor: 'pointer' }}
                 >
                   {envLoading ? 'Creating...' : 'Create Environment'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 5: VERSION HISTORY & ENVOY xDS PREVIEW */}
+      {isVersionModalOpen && selectedPolicyForVersions && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0, 0, 0, 0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: '20px' }}>
+          <div style={{ backgroundColor: '#0f172a', border: '1px solid #334155', borderRadius: '10px', width: '100%', maxWidth: '820px', maxHeight: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <div style={{ padding: '20px', borderBottom: '1px solid #1e293b', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <History style={{ color: '#38bdf8', width: '22px', height: '22px' }} />
+                  <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc' }}>
+                    {selectedPolicyForVersions.name}
+                  </h2>
+                  <span style={{ padding: '2px 8px', borderRadius: '10px', fontSize: '11px', backgroundColor: '#1e293b', color: '#38bdf8', border: '1px solid #0284c7' }}>
+                    Active: v{selectedPolicyForVersions.current_version}
+                  </span>
+                </div>
+                <p style={{ fontSize: '12px', color: '#94a3b8', marginTop: '4px' }}>
+                  Immutable policy revisions, Envoy xDS v3 compilation hashes, and targeted rollback automation.
+                </p>
+              </div>
+              <button
+                onClick={() => setIsVersionModalOpen(false)}
+                style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: '4px' }}
+              >
+                <X style={{ width: '20px', height: '20px' }} />
+              </button>
+            </div>
+
+            {/* Sub-tabs: History vs xDS */}
+            <div style={{ display: 'flex', borderBottom: '1px solid #1e293b', backgroundColor: '#090d16' }}>
+              <button
+                onClick={() => setActiveVersionModalTab('history')}
+                style={{
+                  flex: 1,
+                  padding: '12px',
+                  backgroundColor: activeVersionModalTab === 'history' ? '#0f172a' : 'transparent',
+                  color: activeVersionModalTab === 'history' ? '#38bdf8' : '#94a3b8',
+                  border: 'none',
+                  borderBottom: activeVersionModalTab === 'history' ? '2px solid #38bdf8' : 'none',
+                  fontWeight: 600,
+                  fontSize: '13px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px'
+                }}
+              >
+                <History style={{ width: '15px', height: '15px' }} />
+                Revision History ({policyVersions.length})
+              </button>
+              <button
+                onClick={() => setActiveVersionModalTab('xds')}
+                style={{
+                  flex: 1,
+                  padding: '12px',
+                  backgroundColor: activeVersionModalTab === 'xds' ? '#0f172a' : 'transparent',
+                  color: activeVersionModalTab === 'xds' ? '#38bdf8' : '#94a3b8',
+                  border: 'none',
+                  borderBottom: activeVersionModalTab === 'xds' ? '2px solid #38bdf8' : 'none',
+                  fontWeight: 600,
+                  fontSize: '13px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px'
+                }}
+              >
+                <Code style={{ width: '15px', height: '15px' }} />
+                Envoy xDS Dynamic Config Preview
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div style={{ padding: '20px', overflowY: 'auto', flex: 1 }}>
+              {isLoadingVersions ? (
+                <div style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
+                  <RefreshCw style={{ width: '24px', height: '24px', animation: 'spin 1s linear infinite', marginBottom: '8px' }} />
+                  <p>Loading version history & compiling Envoy configuration...</p>
+                </div>
+              ) : activeVersionModalTab === 'history' ? (
+                <div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    {policyVersions.slice().reverse().map((ver) => {
+                      const isActive = ver.version === selectedPolicyForVersions.current_version;
+                      return (
+                        <div
+                          key={ver.id}
+                          style={{
+                            backgroundColor: isActive ? 'rgba(2, 132, 199, 0.08)' : '#090d16',
+                            border: `1px solid ${isActive ? '#0284c7' : '#1e293b'}`,
+                            borderRadius: '8px',
+                            padding: '16px',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center'
+                          }}
+                        >
+                          <div style={{ flex: 1, marginRight: '16px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                              <span style={{ fontSize: '14px', fontWeight: 700, color: '#f8fafc' }}>
+                                Version {ver.version}
+                              </span>
+                              {isActive ? (
+                                <span style={{ padding: '1px 8px', borderRadius: '8px', fontSize: '10px', fontWeight: 600, backgroundColor: '#064e3b', color: '#34d399' }}>
+                                  ACTIVE
+                                </span>
+                              ) : (
+                                <span style={{ padding: '1px 8px', borderRadius: '8px', fontSize: '10px', backgroundColor: '#334155', color: '#94a3b8' }}>
+                                  HISTORICAL
+                                </span>
+                              )}
+                              <span style={{ fontSize: '11px', color: '#64748b' }}>
+                                {new Date(ver.created_at).toLocaleString()}
+                              </span>
+                            </div>
+
+                            <p style={{ fontSize: '12px', color: '#cbd5e1', marginBottom: '8px' }}>
+                              {ver.change_summary || 'Policy revision update'}
+                            </p>
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                              <div style={{ fontSize: '11px', fontFamily: 'monospace', color: '#38bdf8', backgroundColor: '#0f172a', padding: '2px 6px', borderRadius: '4px', border: '1px solid #1e293b' }}>
+                                SHA256: {ver.compiled_hash ? ver.compiled_hash.substring(0, 16) + '...' : 'none'}
+                              </div>
+                              <span style={{ fontSize: '11px', color: '#94a3b8' }}>
+                                {ver.rules.length} rule{ver.rules.length === 1 ? '' : 's'} defined
+                              </span>
+                            </div>
+                          </div>
+
+                          <div>
+                            {isActive ? (
+                              <button
+                                disabled
+                                style={{
+                                  padding: '6px 12px',
+                                  backgroundColor: '#1e293b',
+                                  color: '#64748b',
+                                  border: '1px solid #334155',
+                                  borderRadius: '4px',
+                                  fontSize: '12px',
+                                  fontWeight: 600,
+                                  cursor: 'default'
+                                }}
+                              >
+                                Current Active
+                              </button>
+                            ) : (
+                              <button
+                                disabled={!canDeployPolicies}
+                                onClick={() => handleRollbackPolicy(selectedPolicyForVersions.id, ver.version)}
+                                title={!canDeployPolicies ? "Requires Policy Approver role (Four-Eyes Principle)" : `Rollback to Version ${ver.version}`}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  padding: '6px 12px',
+                                  backgroundColor: canDeployPolicies ? '#0284c7' : '#1e293b',
+                                  color: canDeployPolicies ? '#fff' : '#64748b',
+                                  border: 'none',
+                                  borderRadius: '4px',
+                                  fontSize: '12px',
+                                  fontWeight: 600,
+                                  cursor: canDeployPolicies ? 'pointer' : 'not-allowed',
+                                  opacity: canDeployPolicies ? 1 : 0.6
+                                }}
+                              >
+                                <RotateCcw style={{ width: '12px', height: '12px' }} />
+                                Rollback to v{ver.version}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                    <div>
+                      <span style={{ fontSize: '13px', fontWeight: 600, color: '#f8fafc' }}>
+                        Envoy Dynamic RBAC Filter & TLS Context v3
+                      </span>
+                      {compiledXDS && (
+                        <span style={{ marginLeft: '10px', fontSize: '11px', fontFamily: 'monospace', color: '#38bdf8' }}>
+                          Hash: {compiledXDS.config_hash}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => {
+                        if (compiledXDS) {
+                          navigator.clipboard.writeText(JSON.stringify(compiledXDS, null, 2));
+                          setCopiedXDS(true);
+                          setTimeout(() => setCopiedXDS(false), 2500);
+                        }
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '4px 10px',
+                        backgroundColor: '#1e293b',
+                        border: '1px solid #334155',
+                        borderRadius: '4px',
+                        color: copiedXDS ? '#34d399' : '#cbd5e1',
+                        fontSize: '12px',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {copiedXDS ? <Check style={{ width: '13px', height: '13px' }} /> : <Copy style={{ width: '13px', height: '13px' }} />}
+                      {copiedXDS ? 'Copied!' : 'Copy xDS JSON'}
+                    </button>
+                  </div>
+
+                  <pre style={{
+                    backgroundColor: '#090d16',
+                    border: '1px solid #1e293b',
+                    borderRadius: '6px',
+                    padding: '16px',
+                    fontSize: '12px',
+                    fontFamily: 'monospace',
+                    color: '#38bdf8',
+                    overflowX: 'auto',
+                    maxHeight: '450px',
+                    lineHeight: '1.5'
+                  }}>
+                    {compiledXDS ? JSON.stringify(compiledXDS, null, 2) : 'No xDS bundle compiled.'}
+                  </pre>
+                </div>
+              )}
+            </div>
+
+            <div style={{ padding: '16px 20px', borderTop: '1px solid #1e293b', display: 'flex', justifyContent: 'flex-end', backgroundColor: '#090d16' }}>
+              <button
+                onClick={() => setIsVersionModalOpen(false)}
+                style={{ padding: '8px 16px', backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '4px', color: '#cbd5e1', fontSize: '13px', cursor: 'pointer' }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 6: EDIT POLICY RULES */}
+      {isEditPolicyModalOpen && editingPolicy && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0, 0, 0, 0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}>
+          <div style={{ backgroundColor: '#0f172a', border: '1px solid #334155', borderRadius: '8px', width: '100%', maxWidth: '580px', padding: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <div>
+                <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc' }}>
+                  Edit Policy: {editingPolicy.name}
+                </h2>
+                <span style={{ fontSize: '12px', color: '#94a3b8' }}>
+                  Saving will generate Version {editingPolicy.current_version + 1} and compile new Envoy xDS bundle
+                </span>
+              </div>
+              <button onClick={() => setIsEditPolicyModalOpen(false)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>
+                <X style={{ width: '20px', height: '20px' }} />
+              </button>
+            </div>
+
+            {editPolicyError && (
+              <div style={{ padding: '8px 12px', backgroundColor: '#450a0a', border: '1px solid #dc2626', borderRadius: '4px', color: '#fca5a5', marginBottom: '16px', fontSize: '13px' }}>
+                {editPolicyError}
+              </div>
+            )}
+
+            <form onSubmit={handleEditPolicySubmit}>
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Policy Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editPolicyName}
+                  onChange={(e) => setEditPolicyName(e.target.value)}
+                  style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Description</label>
+                <input
+                  type="text"
+                  value={editPolicyDesc}
+                  onChange={(e) => setEditPolicyDesc(e.target.value)}
+                  style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Change Summary / Revision Note</label>
+                <input
+                  type="text"
+                  required
+                  value={editChangeSummary}
+                  onChange={(e) => setEditChangeSummary(e.target.value)}
+                  placeholder="e.g. Added /v1/refunds endpoint authorization"
+                  style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '14px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Source SPIFFE ID (Caller)</label>
+                  <input
+                    type="text"
+                    required
+                    value={editRuleSource}
+                    onChange={(e) => setEditRuleSource(e.target.value)}
+                    style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '12px', fontFamily: 'monospace' }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Destination SPIFFE ID</label>
+                  <input
+                    type="text"
+                    required
+                    value={editRuleDest}
+                    onChange={(e) => setEditRuleDest(e.target.value)}
+                    style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '12px', fontFamily: 'monospace' }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '110px 110px 1fr', gap: '12px', marginBottom: '14px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Protocol</label>
+                  <select
+                    value={editRuleProtocol}
+                    onChange={(e) => setEditRuleProtocol(e.target.value as any)}
+                    style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#38bdf8', fontWeight: 600, fontSize: '13px' }}
+                  >
+                    <option value="http">HTTP</option>
+                    <option value="grpc">gRPC</option>
+                    <option value="tcp">TCP</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Action</label>
+                  <select
+                    value={editRuleAction}
+                    onChange={(e) => setEditRuleAction(e.target.value as any)}
+                    style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: editRuleAction === 'ALLOW' ? '#34d399' : '#f87171', fontWeight: 600, fontSize: '13px' }}
+                  >
+                    <option value="ALLOW">ALLOW</option>
+                    <option value="DENY">DENY</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Allowed Paths (comma-separated)</label>
+                  <input
+                    type="text"
+                    value={editRulePaths}
+                    onChange={(e) => setEditRulePaths(e.target.value)}
+                    placeholder="/v1/charges, /v1/refunds, *"
+                    style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ marginBottom: '20px' }}>
+                <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Allowed HTTP Methods</label>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  {['GET', 'POST', 'PUT', 'DELETE', 'PATCH', '*'].map((m) => {
+                    const isSelected = editRuleMethods.includes(m);
+                    return (
+                      <button
+                        type="button"
+                        key={m}
+                        onClick={() => {
+                          if (isSelected) {
+                            setEditRuleMethods(editRuleMethods.filter((x) => x !== m));
+                          } else {
+                            setEditRuleMethods([...editRuleMethods, m]);
+                          }
+                        }}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '4px',
+                          border: `1px solid ${isSelected ? '#0284c7' : '#334155'}`,
+                          backgroundColor: isSelected ? '#0369a1' : '#090d16',
+                          color: isSelected ? '#fff' : '#cbd5e1',
+                          fontSize: '12px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {m}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setIsEditPolicyModalOpen(false)}
+                  style={{ padding: '8px 16px', backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '4px', color: '#cbd5e1', fontSize: '13px', cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isUpdatingPolicy}
+                  style={{ padding: '8px 16px', backgroundColor: '#0284c7', border: 'none', borderRadius: '4px', color: '#ffffff', fontWeight: 600, fontSize: '13px', cursor: isUpdatingPolicy ? 'wait' : 'pointer' }}
+                >
+                  {isUpdatingPolicy ? 'Saving & Compiling...' : `Save Revision ${editingPolicy.current_version + 1}`}
                 </button>
               </div>
             </form>

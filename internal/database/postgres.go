@@ -1180,12 +1180,17 @@ func (s *PostgresStore) CreatePolicyVersion(ctx context.Context, pv *models.Poli
 		return fmt.Errorf("failed to marshal policy rules: %w", err)
 	}
 
+	var xdsJSON []byte
+	if len(pv.CompiledXDS) > 0 {
+		xdsJSON = pv.CompiledXDS
+	}
+
 	query := `
-		INSERT INTO policy_versions (id, policy_id, version, rules, compiled_hash, change_summary, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO policy_versions (id, policy_id, version, rules, compiled_hash, compiled_xds, change_summary, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 	`
 	_, err = s.db.ExecContext(ctx, query,
-		pv.ID, pv.PolicyID, pv.Version, rulesJSON, pv.CompiledHash, pv.ChangeSummary, pv.CreatedAt,
+		pv.ID, pv.PolicyID, pv.Version, rulesJSON, pv.CompiledHash, xdsJSON, pv.ChangeSummary, pv.CreatedAt,
 	)
 	if err != nil {
 		return mapPqError(err, "policy version")
@@ -1196,7 +1201,7 @@ func (s *PostgresStore) CreatePolicyVersion(ctx context.Context, pv *models.Poli
 func (s *PostgresStore) ListPolicyVersions(ctx context.Context, policyID string) ([]*models.PolicyVersion, error) {
 	normPolicyID := normalizeUUID(policyID)
 	query := `
-		SELECT id, policy_id, version, rules, compiled_hash, change_summary, created_at
+		SELECT id, policy_id, version, rules, compiled_hash, compiled_xds, change_summary, created_at
 		FROM policy_versions
 		WHERE policy_id = $1
 		ORDER BY version ASC
@@ -1211,8 +1216,9 @@ func (s *PostgresStore) ListPolicyVersions(ctx context.Context, policyID string)
 	for rows.Next() {
 		var pv models.PolicyVersion
 		var rulesJSON []byte
+		var xdsJSON []byte
 		var changeSummary sql.NullString
-		if err := rows.Scan(&pv.ID, &pv.PolicyID, &pv.Version, &rulesJSON, &pv.CompiledHash, &changeSummary, &pv.CreatedAt); err != nil {
+		if err := rows.Scan(&pv.ID, &pv.PolicyID, &pv.Version, &rulesJSON, &pv.CompiledHash, &xdsJSON, &changeSummary, &pv.CreatedAt); err != nil {
 			return nil, fmt.Errorf("failed to scan policy version: %w", err)
 		}
 		if changeSummary.Valid {
@@ -1220,6 +1226,9 @@ func (s *PostgresStore) ListPolicyVersions(ctx context.Context, policyID string)
 		}
 		if len(rulesJSON) > 0 {
 			_ = json.Unmarshal(rulesJSON, &pv.Rules)
+		}
+		if len(xdsJSON) > 0 {
+			pv.CompiledXDS = xdsJSON
 		}
 		out = append(out, &pv)
 	}
