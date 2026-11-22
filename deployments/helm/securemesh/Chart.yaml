@@ -1,0 +1,16 @@
+apiVersion: v2
+name: securemesh
+description: Enterprise Zero-Trust Service Mesh Control Plane & Security Governance Platform
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - zero-trust
+  - service-mesh
+  - spiffe
+  - envoy
+  - security
+  - rbac
+maintainers:
+  - name: SecureMesh Core Team
+    email: security@securemesh.internal

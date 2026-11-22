@@ -1,0 +1,86 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "securemesh.fullname" . }}-controlplane
+  labels:
+    app.kubernetes.io/name: {{ include "securemesh.name" . }}-controlplane
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.controlplane.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "securemesh.name" . }}-controlplane
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "securemesh.name" . }}-controlplane
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: controlplane
+          image: "{{ .Values.controlplane.image.repository }}:{{ .Values.controlplane.image.tag }}"
+          imagePullPolicy: {{ .Values.controlplane.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.controlplane.service.port }}
+              name: http
+          env:
+            - name: SECUREMESH_ENV
+              value: {{ .Values.global.environment | quote }}
+            - name: SECUREMESH_SERVER_PORT
+              value: {{ .Values.controlplane.service.port | quote }}
+            - name: SECUREMESH_DB_BACKEND
+              value: "postgres"
+            - name: SECUREMESH_DB_HOST
+              value: {{ printf "%s-postgresql" (include "securemesh.fullname" .) }}
+            - name: SECUREMESH_DB_PORT
+              value: "5432"
+            - name: SECUREMESH_DB_NAME
+              value: {{ .Values.postgresql.database | quote }}
+            - name: SECUREMESH_DB_USER
+              value: {{ .Values.postgresql.username | quote }}
+            - name: SECUREMESH_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "securemesh.fullname" . }}-secret
+                  key: postgres-password
+            - name: SECUREMESH_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "securemesh.fullname" . }}-secret
+                  key: jwt-secret
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.controlplane.livenessProbe.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.controlplane.livenessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.controlplane.livenessProbe.periodSeconds }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.controlplane.readinessProbe.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.controlplane.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.controlplane.readinessProbe.periodSeconds }}
+          resources:
+            {{- toYaml .Values.controlplane.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "securemesh.fullname" . }}-controlplane
+  labels:
+    app.kubernetes.io/name: {{ include "securemesh.name" . }}-controlplane
+spec:
+  type: {{ .Values.controlplane.service.type }}
+  ports:
+    - port: {{ .Values.controlplane.service.port }}
+      targetPort: http
+      name: http
+  selector:
+    app.kubernetes.io/name: {{ include "securemesh.name" . }}-controlplane
+    app.kubernetes.io/instance: {{ .Release.Name }}
