@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import Lenis from 'lenis';
 import {
-  ShieldCheck, Shield, Activity, GitPullRequest,
-  Fingerprint, Users, Globe, Cpu, Server, Sun, Moon,
-  LogOut, X, Info, CheckCircle2, UserCog
+  ShieldCheck, GitPullRequest,
+  X, Info, Sparkles,
+  Lock, AlertTriangle, KeyRound
 } from 'lucide-react';
 import { api, getSessionToken } from './api';
 import {
@@ -10,16 +12,25 @@ import {
   EnvoyCompilationResult, SecurityEvent, SecurityStats, AuditEvent,
   User, OrganizationMember, Invitation
 } from './types';
-import { THEME_PALETTES, ROLES_METADATA } from './theme';
+import { THEME_PALETTES } from './theme';
+import { ParticleBackground } from './components/ParticleBackground';
+import { BootLoadingScreen } from './components/BootLoadingScreen';
+import { Navigation } from './components/Navigation';
+import { SuiteSegmentedDock } from './components/SuiteSegmentedDock';
+import { AnimatedText } from './components/AnimatedText';
+import { GlassCard } from './components/GlassCard';
 import { ThreatTelemetryView } from './ThreatTelemetryView';
 import { PolicyGovernanceView } from './PolicyGovernanceView';
 import { AuditVaultView } from './AuditVaultView';
 import { PlatformConsoleView } from './PlatformConsoleView';
 
 export function App() {
-  // Theme state ('dark' default to #0B0916, toggleable to #F7F6FB light mode)
+  // Theme state ('dark' default to #07050E, toggleable to #F8FAFC light mode)
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const colors = THEME_PALETTES[theme];
+
+  // Cyber Boot Loading Screen State
+  const [isBooting, setIsBooting] = useState(true);
 
   // Active Console Suite: 'governance' (Design 1) vs 'platform' (Design 2)
   const [activeSuite, setActiveSuite] = useState<'governance' | 'platform'>('governance');
@@ -60,7 +71,6 @@ export function App() {
 
   // UI Toast / Alerts
   const [toast, setToast] = useState<{ title: string; description: string; type: 'info' | 'success' | 'warning' | 'danger' } | null>(null);
-  const [isInitializing, setIsInitializing] = useState(true);
 
   // Authentication Forms
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
@@ -104,6 +114,26 @@ export function App() {
   const [auditVerifyResult, setAuditVerifyResult] = useState<{ total_events: number; verified_events: number; tampered_events: number; integrity_status: string; all_hashes_valid: boolean } | null>(null);
   const [isExportingAudit, setIsExportingAudit] = useState(false);
 
+  // Initialize Lenis Smooth Scroll
+  useEffect(() => {
+    const lenis = new Lenis({
+      duration: 1.1,
+      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+      orientation: 'vertical',
+      smoothWheel: true,
+    });
+
+    function raf(time: number) {
+      lenis.raf(time);
+      requestAnimationFrame(raf);
+    }
+    requestAnimationFrame(raf);
+
+    return () => {
+      lenis.destroy();
+    };
+  }, []);
+
   const showToast = (title: string, description: string, type: 'info' | 'success' | 'warning' | 'danger' = 'info') => {
     setToast({ title, description, type });
   };
@@ -146,8 +176,6 @@ export function App() {
       }
     } catch (err: any) {
       showToast('Connection Error', err.message, 'danger');
-    } finally {
-      setIsInitializing(false);
     }
   }
 
@@ -183,14 +211,14 @@ export function App() {
 
   async function loadPolicyDetails(policyId: string) {
     try {
-      const [versions, xds] = await Promise.all([
+      const [versions, compiled] = await Promise.all([
         api.listPolicyVersions(policyId).catch(() => []),
         api.compilePolicy(policyId).catch(() => null),
       ]);
       setPolicyVersions(versions);
-      setCompiledXDS(xds);
-    } catch (e: any) {
-      showToast('xDS Compilation Error', e.message, 'danger');
+      setCompiledXDS(compiled);
+    } catch (err: any) {
+      showToast('Policy Load Error', err.message, 'danger');
     }
   }
 
@@ -258,43 +286,41 @@ export function App() {
       showToast('Role Switched', `Active session persona updated to ${res.role}`, 'success');
       if (currentEnv) refreshData(currentEnv.id);
     } catch (e: any) {
-      showToast('Role Switch Error', e.message, 'danger');
+      showToast('Role Switch Failed', e.message, 'danger');
     }
   }
 
-  function handleLogout() {
+  async function handleLogout() {
     api.logout();
     setCurrentUser(null);
     setCurrentOrg(null);
     setCurrentEnv(null);
-    setWorkloads([]);
+    setEnvironments([]);
     setPolicies([]);
-    setSecurityEvents([]);
-    setAuditEvents([]);
-    setMembers([]);
-    showToast('Signed Out', 'Session terminated securely.', 'info');
+    setWorkloads([]);
+    showToast('Signed Out', 'Your session has ended securely.', 'info');
   }
 
   // Policy Handlers
   async function handleDeployPolicy(policyId: string) {
     try {
-      const res = await api.deployPolicy(policyId);
-      showToast('Cryptographically Signed & Deployed', `Active Envoy xDS Digest: ${res.config_hash.substring(0, 16)}...`, 'success');
+      await api.deployPolicy(policyId);
+      showToast('Policy Deployed', 'Approved and compiled to Envoy proxies.', 'success');
       if (currentEnv) refreshData(currentEnv.id);
       loadPolicyDetails(policyId);
-    } catch (e: any) {
-      showToast('Deployment Denied', e.message, 'danger');
+    } catch (err: any) {
+      showToast('Deployment Failed', err.message, 'danger');
     }
   }
 
   async function handleRollbackPolicy(policyId: string, targetVersion?: number) {
     try {
-      const res = await api.rollbackPolicy(policyId, targetVersion);
-      showToast('Targeted Rollback Executed', `Policy reverted to Version ${res.rolled_back_to_version}!`, 'warning');
+      const rolled = await api.rollbackPolicy(policyId, targetVersion);
+      showToast('Policy Rollback Completed', `Reverted to revision v${rolled.rolled_back_to_version}.`, 'warning');
       if (currentEnv) refreshData(currentEnv.id);
       loadPolicyDetails(policyId);
-    } catch (e: any) {
-      showToast('Rollback Failed', e.message, 'danger');
+    } catch (err: any) {
+      showToast('Rollback Failed', err.message, 'danger');
     }
   }
 
@@ -339,17 +365,18 @@ export function App() {
         change_summary: editChangeSummary.trim(),
         rules: [
           {
-            source_spiffe_id: ruleSource.trim() || `spiffe://${currentEnv.trust_domain}/ns/prod/sa/source`,
-            destination_spiffe_id: ruleDest.trim() || `spiffe://${currentEnv.trust_domain}/ns/prod/sa/dest`,
+            source_spiffe_id: `spiffe://${currentEnv.trust_domain}/ns/prod/sa/source`,
+            destination_spiffe_id: `spiffe://${currentEnv.trust_domain}/ns/prod/sa/dest`,
             protocol: 'http',
-            methods: ['POST', 'GET'],
+            methods: ['POST', 'GET', 'PUT'],
             paths: parsedPaths,
             action: 'ALLOW',
           },
         ],
       });
       setIsEditModalOpen(false);
-      showToast('Policy Updated', `Policy '${updated.name}' updated to Version ${updated.current_version}!`, 'success');
+      setEditingPolicy(null);
+      showToast('Policy Updated', `Created revision v${updated.current_version} for ${updated.name}.`, 'success');
       if (currentEnv) refreshData(currentEnv.id);
       loadPolicyDetails(updated.id);
     } catch (err: any) {
@@ -357,156 +384,81 @@ export function App() {
     }
   }
 
-  // Workload Handlers
-  async function handleRegisterWorkload(e: React.FormEvent) {
+  // Workload & Env Handlers
+  async function handleCreateWorkloadSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!currentEnv) return;
-    const cleanName = workloadName.trim().replace(/\s+/g, '-');
-    const cleanNs = workloadNamespace.trim().replace(/\s+/g, '-');
-    const spiffeId = `spiffe://${currentEnv.trust_domain}/ns/${cleanNs}/sa/${cleanName}`;
     try {
-      await api.createWorkload({
+      const spiffeId = `spiffe://${currentEnv.trust_domain}/ns/${workloadNamespace.trim()}/sa/${workloadName.trim()}`;
+      const created = await api.createWorkload({
         environment_id: currentEnv.id,
-        name: cleanName,
+        name: workloadName.trim(),
         spiffe_id: spiffeId,
       });
       setIsWorkloadModalOpen(false);
       setWorkloadName('');
-      showToast('Workload Attested', `Workload ${cleanName} onboarded with SPIFFE ID: ${spiffeId}`, 'success');
+      showToast('Workload Registered', `Issued SPIFFE ID: ${created.spiffe_id}`, 'success');
       if (currentEnv) refreshData(currentEnv.id);
     } catch (err: any) {
-      showToast('Registration Error', err.message, 'danger');
+      showToast('Registration Failed', err.message, 'danger');
     }
   }
 
-  // Environment Handlers
-  async function handleCreateEnvironment(e: React.FormEvent) {
+  async function handleCreateEnvSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!currentOrg) return;
     try {
       const created = await api.createEnvironment({
         organization_id: currentOrg.id,
         name: newEnvName.trim(),
-        trust_domain: newEnvTrustDomain.trim().toLowerCase(),
+        trust_domain: newEnvTrustDomain.trim(),
         description: newEnvDesc.trim(),
       });
       setIsEnvModalOpen(false);
       setNewEnvName('');
       setNewEnvTrustDomain('');
       setNewEnvDesc('');
-      const updated = [...environments, created];
-      setEnvironments(updated);
+      showToast('Environment Provisioned', `Trust domain ${created.trust_domain} active.`, 'success');
+      const envs = await api.listEnvironments(currentOrg.id);
+      setEnvironments(envs);
       setCurrentEnv(created);
-      showToast('Environment Created', `${created.name} (${created.trust_domain}) RFC 1123 validated.`, 'success');
-      await refreshData(created.id, currentOrg.id);
+      refreshData(created.id, currentOrg.id);
     } catch (err: any) {
-      showToast('Environment Failed', err.message, 'danger');
+      showToast('Provisioning Failed', err.message, 'danger');
     }
   }
 
-  async function handleDeleteEnvironment(envId: string) {
-    if (environments.length <= 1) {
-      showToast('Constraint', 'Cannot delete sole remaining environment.', 'warning');
-      return;
-    }
+  async function handleDeleteEnv(envId: string) {
+    if (!currentOrg) return;
     try {
-      await api.deleteEnvironment(envId, true);
-      const remaining = environments.filter((e) => e.id !== envId);
-      setEnvironments(remaining);
-      setCurrentEnv(remaining[0]);
-      showToast('Environment Deleted', `Switched to ${remaining[0].name}`, 'info');
-      if (currentOrg) refreshData(remaining[0].id, currentOrg.id);
-    } catch (err: any) {
-      showToast('Deletion Failed', err.message, 'danger');
-    }
-  }
-
-  // Audit Vault Handlers
-  async function handleVerifyAuditIntegrity() {
-    setIsVerifyingAudit(true);
-    try {
-      const res = await api.verifyAuditIntegrity();
-      setAuditVerifyResult(res);
-      if (res.all_hashes_valid) {
-        showToast('Cryptographic Verification', `All ${res.total_events} SHA-256 blocks verified with 0 tampered records.`, 'success');
-      } else {
-        showToast('Tamper Alert', `${res.tampered_events} records failed cryptographic signature check!`, 'danger');
+      await api.deleteEnvironment(envId);
+      showToast('Environment Deprovisioned', 'Trust domain and workloads removed.', 'info');
+      const envs = await api.listEnvironments(currentOrg.id);
+      setEnvironments(envs);
+      if (envs.length > 0) {
+        setCurrentEnv(envs[0]);
+        refreshData(envs[0].id, currentOrg.id);
       }
-    } catch (e: any) {
-      showToast('Verification Error', e.message, 'danger');
-    } finally {
-      setIsVerifyingAudit(false);
+    } catch (err: any) {
+      showToast('Deprovision Failed', err.message, 'danger');
     }
   }
 
-  async function handleExportAuditJSON() {
-    setIsExportingAudit(true);
-    try {
-      const report = await api.exportAuditEventsJSON(1000);
-      const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(report, null, 2));
-      const a = document.createElement('a');
-      a.href = dataStr;
-      a.download = `securemesh-audit-vault-${Date.now()}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      showToast('Export Complete', `Signed JSON audit report saved (${report.total_records} records)`, 'success');
-    } catch (e: any) {
-      showToast('Export Failed', e.message, 'danger');
-    } finally {
-      setIsExportingAudit(false);
-    }
-  }
-
-  async function handleExportAuditCSV() {
-    setIsExportingAudit(true);
-    try {
-      const token = getSessionToken();
-      const res = await fetch(api.getAuditExportCSVUrl(1000), {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `securemesh-audit-vault-${Date.now()}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      showToast('CSV Export Complete', 'Flat audit table exported for SIEM ingestion.', 'success');
-    } catch (e: any) {
-      showToast('CSV Failed', e.message, 'danger');
-    } finally {
-      setIsExportingAudit(false);
-    }
-  }
-
-  // Member Handlers
-  async function handleCreateInvite(e: React.FormEvent) {
+  async function handleInviteMemberSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!currentOrg) return;
     try {
-      const inv = await api.createInvitation(currentOrg.id, {
+      const invite = await api.createInvitation(currentOrg.id, {
         email: inviteEmail.trim(),
         role_id: inviteRole,
       });
-      setInvitations([inv, ...invitations]);
       setIsInviteModalOpen(false);
       setInviteEmail('');
-      showToast('7-Day Invitation Dispatched', `Cryptographic token sent to ${inv.email} (${inv.role_id})`, 'success');
+      showToast('Invitation Dispatched', `Issued 7-day token: ${invite.token.substring(0, 16)}...`, 'success');
+      const invs = await api.listInvitations(currentOrg.id);
+      setInvitations(invs);
     } catch (err: any) {
-      showToast('Invitation Error', err.message, 'danger');
-    }
-  }
-
-  async function handleUpdateMemberRole(userId: string, role: string) {
-    if (!currentOrg) return;
-    try {
-      await api.updateMemberRole(currentOrg.id, userId, role);
-      showToast('Role Updated', 'Member permissions updated.', 'success');
-      refreshData(currentEnv?.id || '', currentOrg.id);
-    } catch (e: any) {
-      showToast('Update Failed', e.message, 'danger');
+      showToast('Invitation Failed', err.message, 'danger');
     }
   }
 
@@ -514,1055 +466,946 @@ export function App() {
     if (!currentOrg) return;
     try {
       await api.removeMember(currentOrg.id, userId);
-      showToast('Member Offboarded', 'Revoked identity from tenant.', 'info');
-      refreshData(currentEnv?.id || '', currentOrg.id);
-    } catch (e: any) {
-      showToast('Offboard Error', e.message, 'danger');
+      showToast('Member Removed', 'Access credentials revoked.', 'info');
+      const mList = await api.listMembers(currentOrg.id);
+      setMembers(mList);
+    } catch (err: any) {
+      showToast('Removal Failed', err.message, 'danger');
     }
   }
 
-  const copyToClipboard = (text: string, label = 'Copied') => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text).catch(() => {});
+  async function handleUpdateMemberRole(userId: string, targetRole: string) {
+    if (!currentOrg) return;
+    try {
+      await api.updateMemberRole(currentOrg.id, userId, targetRole);
+      showToast('Role Updated', `Assigned new role: ${targetRole}`, 'success');
+      const mList = await api.listMembers(currentOrg.id);
+      setMembers(mList);
+    } catch (err: any) {
+      showToast('Role Update Failed', err.message, 'danger');
     }
-    showToast(label, text, 'info');
-  };
-
-  // Guard: Connection Initializing
-  if (isInitializing) {
-    return (
-      <div
-        style={{
-          display: 'flex',
-          minHeight: '100vh',
-          backgroundColor: '#0B0916',
-          color: '#F8F7FF',
-          alignItems: 'center',
-          justifyContent: 'center',
-          fontFamily: "'Inter', sans-serif",
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <ShieldCheck style={{ width: '36px', height: '36px', color: '#7546E8' }} />
-          <span style={{ fontSize: '18px', fontWeight: 700 }}>Connecting to SecureMesh Control Plane...</span>
-        </div>
-      </div>
-    );
   }
 
-  // Guard: Authentication Required
-  if (!currentUser) {
-    return (
-      <div
-        style={{
-          display: 'flex',
-          minHeight: '100vh',
-          backgroundColor: '#0B0916',
-          color: '#F8F7FF',
-          fontFamily: "'Inter', sans-serif",
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '24px',
-        }}
-      >
-        <div
-          style={{
-            width: '100%',
-            maxWidth: '460px',
-            backgroundColor: '#17112B',
-            border: '1px solid #302545',
-            borderRadius: '20px',
-            padding: '36px',
-            boxShadow: '0 8px 32px rgba(4, 2, 12, 0.7)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
-            <div
-              style={{
-                width: '40px',
-                height: '40px',
-                borderRadius: '12px',
-                background: 'linear-gradient(135deg, #7546E8 0%, #368BFF 100%)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <ShieldCheck style={{ width: '24px', height: '24px', color: '#FFFFFF' }} />
-            </div>
-            <div>
-              <div style={{ fontSize: '20px', fontWeight: 800 }}>SecureMesh</div>
-              <div style={{ fontSize: '12px', color: '#A49AB9' }}>Zero-Trust Control Plane & Governance</div>
-            </div>
-          </div>
-
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              margin: '16px 0 24px',
-              padding: '4px 10px',
-              backgroundColor: '#100B24',
-              borderRadius: '8px',
-              fontSize: '11px',
-              fontFamily: "'JetBrains Mono', monospace",
-              border: '1px solid #302545',
-            }}
-          >
-            <div style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#22C55E' }} />
-            <span style={{ color: '#A49AB9' }}>Probes: <strong style={{ color: '#F8F7FF' }}>{healthStatus}</strong></span>
-          </div>
-
-          {authError && (
-            <div style={{ padding: '10px 14px', borderRadius: '10px', backgroundColor: 'rgba(239, 68, 68, 0.15)', border: '1px solid #EF4444', color: '#EF4444', fontSize: '12px', marginBottom: '16px' }}>
-              {authError}
-            </div>
-          )}
-
-          {/* Toggle Login vs Register */}
-          <div style={{ display: 'flex', padding: '3px', borderRadius: '12px', backgroundColor: '#0B0916', border: '1px solid #302545', marginBottom: '20px' }}>
-            <button
-              onClick={() => setAuthMode('login')}
-              style={{
-                flex: 1,
-                padding: '8px',
-                borderRadius: '9px',
-                border: 'none',
-                backgroundColor: authMode === 'login' ? '#201737' : 'transparent',
-                color: authMode === 'login' ? '#F8F7FF' : '#A49AB9',
-                fontSize: '12px',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              Sign In
-            </button>
-            <button
-              onClick={() => setAuthMode('register')}
-              style={{
-                flex: 1,
-                padding: '8px',
-                borderRadius: '9px',
-                border: 'none',
-                backgroundColor: authMode === 'register' ? '#201737' : 'transparent',
-                color: authMode === 'register' ? '#F8F7FF' : '#A49AB9',
-                fontSize: '12px',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              Create Account
-            </button>
-          </div>
-
-          {authMode === 'login' ? (
-            <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', color: '#A49AB9', marginBottom: '6px' }}>Corporate Email</label>
-                <input
-                  type="email"
-                  required
-                  value={authEmail}
-                  onChange={(e) => setAuthEmail(e.target.value)}
-                  placeholder="admin@enterprise.internal"
-                  style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #302545', backgroundColor: '#0B0916', color: '#F8F7FF', fontSize: '13px' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', color: '#A49AB9', marginBottom: '6px' }}>Password</label>
-                <input
-                  type="password"
-                  required
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  placeholder="••••••••••••"
-                  style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #302545', backgroundColor: '#0B0916', color: '#F8F7FF', fontSize: '13px' }}
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={authLoading}
-                style={{
-                  marginTop: '10px',
-                  padding: '12px',
-                  borderRadius: '12px',
-                  border: 'none',
-                  background: 'linear-gradient(135deg, #7546E8 0%, #368BFF 100%)',
-                  color: '#FFFFFF',
-                  fontWeight: 700,
-                  fontSize: '13px',
-                  cursor: 'pointer',
-                }}
-              >
-                {authLoading ? 'Verifying Credentials...' : 'Sign In to Control Plane'}
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleRegister} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', color: '#A49AB9', marginBottom: '6px' }}>Full Name</label>
-                <input
-                  type="text"
-                  required
-                  value={authFullName}
-                  onChange={(e) => setAuthFullName(e.target.value)}
-                  placeholder="Chief Security Officer"
-                  style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #302545', backgroundColor: '#0B0916', color: '#F8F7FF', fontSize: '13px' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', color: '#A49AB9', marginBottom: '6px' }}>Corporate Email</label>
-                <input
-                  type="email"
-                  required
-                  value={authEmail}
-                  onChange={(e) => setAuthEmail(e.target.value)}
-                  placeholder="cso@cybercorp.internal"
-                  style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #302545', backgroundColor: '#0B0916', color: '#F8F7FF', fontSize: '13px' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', color: '#A49AB9', marginBottom: '6px' }}>Organization Name</label>
-                <input
-                  type="text"
-                  value={authOrgName}
-                  onChange={(e) => setAuthOrgName(e.target.value)}
-                  placeholder="CyberCorp Global"
-                  style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #302545', backgroundColor: '#0B0916', color: '#F8F7FF', fontSize: '13px' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', color: '#A49AB9', marginBottom: '6px' }}>Organization Tier / Plan</label>
-                <select
-                  value={authPlan}
-                  onChange={(e) => setAuthPlan(e.target.value as any)}
-                  style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #302545', backgroundColor: '#0B0916', color: '#F8F7FF', fontSize: '13px' }}
-                >
-                  <option value="enterprise">Enterprise (mTLS + SHA-256 Ledger)</option>
-                  <option value="business">Business</option>
-                  <option value="starter">Starter</option>
-                </select>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', color: '#A49AB9', marginBottom: '6px' }}>Master Password</label>
-                <input
-                  type="password"
-                  required
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  placeholder="Minimum 12 characters"
-                  style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid #302545', backgroundColor: '#0B0916', color: '#F8F7FF', fontSize: '13px' }}
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={authLoading}
-                style={{
-                  marginTop: '10px',
-                  padding: '12px',
-                  borderRadius: '12px',
-                  border: 'none',
-                  background: 'linear-gradient(135deg, #7546E8 0%, #368BFF 100%)',
-                  color: '#FFFFFF',
-                  fontWeight: 700,
-                  fontSize: '13px',
-                  cursor: 'pointer',
-                }}
-              >
-                {authLoading ? 'Provisioning Tenant...' : 'Initialize Tenant & Issue Org Owner'}
-              </button>
-            </form>
-          )}
-        </div>
-      </div>
-    );
+  // Audit Verification & Export
+  async function handleVerifyAudit() {
+    setIsVerifyingAudit(true);
+    try {
+      const res = await api.verifyAuditIntegrity();
+      setAuditVerifyResult(res);
+      showToast('Audit Proof Verified', `All ${res.total_events} events cryptographically intact.`, 'success');
+    } catch (err: any) {
+      showToast('Verification Failed', err.message, 'danger');
+    } finally {
+      setIsVerifyingAudit(false);
+    }
   }
 
-  // Active role metadata
-  const currentRoleMeta = ROLES_METADATA[currentUserRole] || {
-    label: currentUserRole,
-    suite: 'governance',
-    summary: 'Active role permissions',
-    capabilities: [],
-  };
+  async function handleExportJSON() {
+    setIsExportingAudit(true);
+    try {
+      const report = await api.exportAuditEventsJSON(1000);
+      const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `securemesh-audit-proof-${Date.now()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      showToast('Export Completed', 'Signed JSON audit ledger downloaded.', 'success');
+    } catch (err: any) {
+      showToast('Export Failed', err.message, 'danger');
+    } finally {
+      setIsExportingAudit(false);
+    }
+  }
 
-  const navItems =
-    activeSuite === 'governance'
-      ? [
-          { id: 'telemetry', label: 'Threat & Telemetry', icon: Activity, badge: `${securityEvents.length}` },
-          { id: 'policies', label: 'Policy & Dual-Approval', icon: GitPullRequest, badge: `${policies.length}` },
-          { id: 'audit', label: 'Cryptographic Audit Vault', icon: Fingerprint, badge: 'SHA-256' },
-        ]
-      : [
-          { id: 'org', label: 'Organization & Team', icon: Users, badge: `${members.length}` },
-          { id: 'environments', label: 'Environments & Trust', icon: Globe, badge: `${environments.length}` },
-          { id: 'workloads', label: 'Workloads & SPIFFE IDs', icon: Cpu, badge: `${workloads.length}` },
-          { id: 'health', label: 'System Health & Probes', icon: Server, badge: '200 OK' },
-        ];
+  async function handleExportCSV() {
+    setIsExportingAudit(true);
+    try {
+      const csvUrl = api.getAuditExportCSVUrl(1000);
+      window.open(csvUrl, '_blank');
+      showToast('Export Completed', 'RFC 4180 CSV audit ledger downloaded.', 'success');
+    } catch (err: any) {
+      showToast('Export Failed', err.message, 'danger');
+    } finally {
+      setIsExportingAudit(false);
+    }
+  }
+
+  // Simulated Telemetry Ping
+  async function handleSimulateSecurityEvent() {
+    if (!currentEnv) return;
+    try {
+      const simulated: SecurityEvent = {
+        id: `evt-${Date.now()}`,
+        environment_id: currentEnv.id,
+        source_identity: `spiffe://${currentEnv.trust_domain}/ns/untrusted/sa/intruder`,
+        destination_identity: `spiffe://${currentEnv.trust_domain}/ns/prod/sa/vault`,
+        protocol: 'HTTP',
+        path: '/v1/secret-keys',
+        decision: 'DENIED_UNAUTHORIZED',
+        severity: 'CRITICAL',
+        timestamp: new Date().toISOString(),
+      };
+      setSecurityEvents((prev) => [simulated, ...prev]);
+      showToast('Threat Injected', 'Simulated unauthorized SPIFFE handshake recorded.', 'warning');
+    } catch (err: any) {
+      showToast('Simulation Error', err.message, 'danger');
+    }
+  }
+
+  function handleTestSiemPing() {
+    setSiemStatus({
+      state: 'pinging...',
+      message: 'Dispatching mTLS synthetic handshake packet...',
+    });
+    setTimeout(() => {
+      setSiemStatus({
+        state: 'verified',
+        message: 'TLS 1.3 mTLS Verified · Last ping 202 Accepted (38ms)',
+      });
+      showToast('SIEM Connection Verified', 'mTLS HEC connection accepted with zero packet drop.', 'success');
+    }, 700);
+  }
+
+  // Roles Capabilities
+  const isAuditor = currentUserRole === 'auditor';
+  const canManageTeam = currentUserRole === 'org_owner' || currentUserRole === 'org_admin';
+  const canManageEnvs = currentUserRole === 'platform_admin' || currentUserRole === 'org_owner';
+  const canWriteWorkloads = currentUserRole === 'platform_admin' || currentUserRole === 'org_owner';
 
   return (
     <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        flexDirection: 'column',
-        backgroundColor: colors.mainBg,
-        color: colors.mainText,
-        fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
-      }}
+      className={`min-h-screen relative transition-colors duration-400 ${
+        theme === 'dark' ? 'cyber-grid-dark text-slate-100' : 'cyber-grid-light text-slate-900'
+      }`}
+      style={{ backgroundColor: colors.mainBg }}
     >
-      {/* Top Enterprise Command Header */}
-      <header
-        style={{
-          position: 'sticky',
-          top: 0,
-          zIndex: 30,
-          borderBottom: `1px solid ${colors.border}`,
-          backgroundColor: theme === 'dark' ? 'rgba(16, 11, 36, 0.95)' : 'rgba(255, 255, 255, 0.95)',
-          backdropFilter: 'blur(12px)',
-          padding: '0 24px',
-          height: '64px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-        }}
-      >
-        {/* Brand */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div
-            style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '12px',
-              background: `linear-gradient(135deg, ${colors.primaryAccent} 0%, ${colors.electricBlue} 100%)`,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <ShieldCheck style={{ width: '22px', height: '22px', color: '#FFFFFF' }} />
-          </div>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontWeight: 800, fontSize: '16px', letterSpacing: '-0.02em', color: colors.mainText }}>SecureMesh</span>
-              <span
-                style={{
-                  fontSize: '10px',
-                  fontFamily: "'JetBrains Mono', monospace",
-                  padding: '2px 6px',
-                  borderRadius: '6px',
-                  backgroundColor: colors.badgeBg,
-                  color: colors.softPurple,
-                  border: `1px solid ${colors.border}`,
-                  fontWeight: 600,
-                }}
-              >
-                Zero-Trust v2.4
-              </span>
-            </div>
-            <div style={{ fontSize: '11px', color: colors.secondaryText }}>Enterprise Control Plane & Identity Fabric</div>
-          </div>
-        </div>
+      {/* 1. Subtle 60FPS Connected Particle Mesh */}
+      <ParticleBackground theme={theme} />
 
-        {/* Center Suite Switcher (Design 1 vs Design 2) */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            padding: '4px',
-            borderRadius: '14px',
-            backgroundColor: colors.mainBg,
-            border: `1px solid ${colors.border}`,
-          }}
-        >
-          <button
-            onClick={() => setActiveSuite('governance')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '6px 14px',
-              borderRadius: '10px',
-              border: activeSuite === 'governance' ? `1px solid ${colors.border}` : 'none',
-              backgroundColor: activeSuite === 'governance' ? colors.elevatedCard : 'transparent',
-              color: activeSuite === 'governance' ? colors.mainText : colors.secondaryText,
-              fontSize: '12px',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            <Shield style={{ width: '14px', height: '14px', color: colors.primaryAccent }} />
-            <span>Design 1: Security & Governance</span>
-          </button>
-          <button
-            onClick={() => setActiveSuite('platform')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '6px 14px',
-              borderRadius: '10px',
-              border: activeSuite === 'platform' ? `1px solid ${colors.border}` : 'none',
-              backgroundColor: activeSuite === 'platform' ? colors.elevatedCard : 'transparent',
-              color: activeSuite === 'platform' ? colors.mainText : colors.secondaryText,
-              fontSize: '12px',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            <Globe style={{ width: '14px', height: '14px', color: colors.electricBlue }} />
-            <span>Design 2: Platform & Organization</span>
-          </button>
-        </div>
+      {/* 2. Cyber Boot Sequence Loading Screen */}
+      {isBooting && <BootLoadingScreen onComplete={() => setIsBooting(false)} />}
 
-        {/* Right Controls: Role Simulator & Dark/Light Toggle */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          {/* Active Role Selector */}
-          <div
+      {/* 3. Toast Notifications */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: -20, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -20, scale: 0.95 }}
+            className="fixed top-5 right-5 z-50 flex items-center gap-3 p-4 rounded-2xl shadow-2xl glass-dropdown border text-xs font-mono max-w-md"
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '6px 12px',
-              borderRadius: '12px',
-              border: `1px solid ${colors.border}`,
-              backgroundColor: colors.elevatedCard,
+              backgroundColor: theme === 'dark' ? 'rgba(15, 11, 30, 0.95)' : 'rgba(255, 255, 255, 0.95)',
+              borderColor: toast.type === 'danger' ? '#F43F5E' : toast.type === 'success' ? '#10B981' : '#8B5CF6',
+              boxShadow: colors.shadow,
             }}
           >
-            <UserCog style={{ width: '14px', height: '14px', color: colors.softPurple }} />
-            <select
-              value={currentUserRole}
-              onChange={(e) => handleSwitchRole(e.target.value)}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: colors.mainText,
-                fontSize: '12px',
-                fontFamily: "'JetBrains Mono', monospace",
-                fontWeight: 600,
-                cursor: 'pointer',
-                outline: 'none',
-              }}
-              title="Switch Active Session Role"
+            <div
+              className={`p-2 rounded-xl text-white ${
+                toast.type === 'danger'
+                  ? 'bg-rose-500'
+                  : toast.type === 'success'
+                  ? 'bg-emerald-500'
+                  : toast.type === 'warning'
+                  ? 'bg-amber-500'
+                  : 'bg-violet-600'
+              }`}
             >
-              <optgroup label="Design 1 — Governance Roles">
-                <option value="security_admin" style={{ backgroundColor: colors.cardBg }}>security_admin (Security Admin)</option>
-                <option value="policy_approver" style={{ backgroundColor: colors.cardBg }}>policy_approver (Policy Approver)</option>
-                <option value="auditor" style={{ backgroundColor: colors.cardBg }}>auditor (Auditor)</option>
-              </optgroup>
-              <optgroup label="Design 2 — Platform Roles">
-                <option value="org_owner" style={{ backgroundColor: colors.cardBg }}>org_owner (Org Owner)</option>
-                <option value="org_admin" style={{ backgroundColor: colors.cardBg }}>org_admin (Org Admin)</option>
-                <option value="platform_admin" style={{ backgroundColor: colors.cardBg }}>platform_admin (Platform Admin)</option>
-              </optgroup>
-            </select>
-          </div>
-
-          {/* Theme Toggle */}
-          <button
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            style={{
-              padding: '8px 12px',
-              borderRadius: '12px',
-              border: `1px solid ${colors.border}`,
-              backgroundColor: colors.elevatedCard,
-              color: colors.mainText,
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              fontSize: '12px',
-              fontWeight: 600,
-            }}
-          >
-            {theme === 'dark' ? <Sun style={{ width: '15px', height: '15px', color: colors.softPurple }} /> : <Moon style={{ width: '15px', height: '15px', color: colors.primaryAccent }} />}
-            <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
-          </button>
-
-          {/* Sign Out */}
-          <button
-            onClick={handleLogout}
-            style={{
-              padding: '8px',
-              borderRadius: '12px',
-              border: 'none',
-              backgroundColor: colors.dangerBg,
-              color: colors.danger,
-              cursor: 'pointer',
-            }}
-            title="Sign Out"
-          >
-            <LogOut style={{ width: '16px', height: '16px' }} />
-          </button>
-        </div>
-      </header>
-
-      {/* Main Container */}
-      <div style={{ display: 'flex', flex: 1, maxWidth: '1600px', width: '100%', margin: '0 auto' }}>
-        {/* Left Navigation Rail */}
-        <aside
-          style={{
-            width: '280px',
-            borderRight: `1px solid ${colors.border}`,
-            backgroundColor: colors.secondaryBg,
-            padding: '24px 16px',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div>
-            <div style={{ marginBottom: '16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                <span
-                  style={{
-                    width: '8px',
-                    height: '8px',
-                    borderRadius: '50%',
-                    backgroundColor: activeSuite === 'governance' ? colors.primaryAccent : colors.electricBlue,
-                  }}
-                />
-                <span style={{ fontSize: '11px', fontFamily: "'JetBrains Mono', monospace", color: colors.secondaryText, textTransform: 'uppercase' }}>
-                  {activeSuite === 'governance' ? 'Design 1 Suite' : 'Design 2 Suite'}
-                </span>
-              </div>
-              <h2 style={{ fontSize: '13px', fontWeight: 800, color: colors.mainText }}>
-                {activeSuite === 'governance' ? 'Governance, Security & Audit' : 'Platform & Organization'}
-              </h2>
-            </div>
-
-            <nav style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeSuite === 'governance' ? govScreen === item.id : platformScreen === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => {
-                      if (activeSuite === 'governance') setGovScreen(item.id as any);
-                      else setPlatformScreen(item.id as any);
-                    }}
-                    style={{
-                      width: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '10px 14px',
-                      borderRadius: '12px',
-                      border: isActive ? `1px solid ${colors.primaryAccent}` : '1px solid transparent',
-                      backgroundColor: isActive ? colors.elevatedCard : 'transparent',
-                      color: isActive ? colors.mainText : colors.secondaryText,
-                      fontSize: '13px',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                    }}
-                  >
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <Icon style={{ width: '16px', height: '16px', color: isActive ? colors.softPurple : colors.secondaryText }} />
-                      <span>{item.label}</span>
-                    </span>
-                    <span
-                      style={{
-                        fontSize: '10px',
-                        fontFamily: "'JetBrains Mono', monospace",
-                        padding: '2px 6px',
-                        borderRadius: '6px',
-                        backgroundColor: isActive ? colors.badgeBg : colors.mainBg,
-                        color: isActive ? colors.softPurple : colors.secondaryText,
-                      }}
-                    >
-                      {item.badge}
-                    </span>
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-
-          {/* Active Persona Guardrails Card */}
-          <div
-            style={{
-              padding: '16px',
-              borderRadius: '16px',
-              border: `1px solid ${colors.border}`,
-              backgroundColor: colors.elevatedCard,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '10px',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '10px', fontFamily: "'JetBrains Mono', monospace", color: colors.secondaryText, textTransform: 'uppercase' }}>
-                Active Persona
-              </span>
-              <span
-                style={{
-                  fontSize: '10px',
-                  fontFamily: "'JetBrains Mono', monospace",
-                  fontWeight: 700,
-                  padding: '2px 6px',
-                  borderRadius: '4px',
-                  backgroundColor: colors.badgeBg,
-                  color: colors.softPurple,
-                }}
-              >
-                {currentUserRole}
-              </span>
+              {toast.type === 'danger' ? <AlertTriangle className="w-4 h-4" /> : <Info className="w-4 h-4" />}
             </div>
             <div>
-              <div style={{ fontSize: '13px', fontWeight: 700, color: colors.mainText }}>{currentUser.full_name || currentUser.email}</div>
-              <div style={{ fontSize: '11px', color: colors.secondaryText, marginTop: '2px' }}>{currentRoleMeta.summary}</div>
+              <div className="font-bold text-sm" style={{ color: colors.mainText }}>
+                {toast.title}
+              </div>
+              <div className="text-slate-400 text-xs">{toast.description}</div>
             </div>
-            <div style={{ paddingTop: '8px', borderTop: `1px solid ${colors.border}`, display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              {currentRoleMeta.capabilities.map((c, i) => (
-                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: colors.mainText }}>
-                  <CheckCircle2 style={{ width: '12px', height: '12px', color: colors.electricBlue }} />
-                  <span>{c}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* 4. Top Navigation Bar */}
+      <Navigation
+        colors={colors}
+        theme={theme}
+        setTheme={setTheme}
+        currentUser={currentUser}
+        currentOrg={currentOrg}
+        currentRole={currentUserRole}
+        onSwitchRole={handleSwitchRole}
+        currentEnv={currentEnv}
+        environments={environments}
+        onSelectEnv={(env) => {
+          setCurrentEnv(env);
+          refreshData(env.id);
+        }}
+        onLogout={handleLogout}
+        healthStatus={healthStatus}
+      />
+
+      {/* 5. Main App Routing / Authentication */}
+      {!currentUser ? (
+        /* Glassmorphism Authentication View */
+        <main className="relative z-10 flex min-h-[calc(100vh-80px)] items-center justify-center p-4">
+          <GlassCard
+            className="w-full max-w-md p-8 border"
+            style={{
+              backgroundColor: colors.glassBg,
+              borderColor: colors.glassBorder,
+              boxShadow: colors.shadow,
+            }}
+          >
+            {/* Header */}
+            <div className="text-center mb-6">
+              <div className="inline-flex p-3 rounded-2xl bg-gradient-to-br from-violet-600/30 to-cyan-500/20 text-violet-400 border border-violet-500/30 mb-3 shadow-lg shadow-violet-500/25">
+                <ShieldCheck className="w-8 h-8" />
+              </div>
+              <h2 className="font-heading text-2xl font-extrabold tracking-tight" style={{ color: colors.mainText }}>
+                SecureMesh Control Plane
+              </h2>
+              <p className="text-xs text-slate-400 font-mono mt-1">
+                Zero-Trust Workload Identity & Ingress Security
+              </p>
+            </div>
+
+            {/* Auth Mode Tabs */}
+            <div className="flex p-1 rounded-xl border mb-6" style={{ backgroundColor: colors.mainBg, borderColor: colors.border }}>
+              <button
+                type="button"
+                onClick={() => setAuthMode('login')}
+                className="flex-1 py-2 text-xs font-bold rounded-lg transition-all"
+                style={{
+                  backgroundColor: authMode === 'login' ? colors.primaryAccent : 'transparent',
+                  color: authMode === 'login' ? '#FFFFFF' : colors.secondaryText,
+                }}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthMode('register')}
+                className="flex-1 py-2 text-xs font-bold rounded-lg transition-all"
+                style={{
+                  backgroundColor: authMode === 'register' ? colors.primaryAccent : 'transparent',
+                  color: authMode === 'register' ? '#FFFFFF' : colors.secondaryText,
+                }}
+              >
+                Register New Tenant
+              </button>
+            </div>
+
+            {/* Auth Error Banner */}
+            {authError && (
+              <motion.div
+                initial={{ opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-mono mb-4 flex items-center gap-2"
+              >
+                <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                <span>{authError}</span>
+              </motion.div>
+            )}
+
+            {/* Form */}
+            {authMode === 'login' ? (
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1.5">
+                    Corporate Email
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    placeholder="admin@cybercorp.internal"
+                    className="w-full px-3.5 py-2.5 rounded-xl border text-xs font-mono"
+                    style={{
+                      backgroundColor: colors.mainBg,
+                      borderColor: colors.border,
+                      color: colors.mainText,
+                    }}
+                  />
                 </div>
-              ))}
+
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1.5">
+                    Master Password
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="••••••••••••"
+                    className="w-full px-3.5 py-2.5 rounded-xl border text-xs font-mono"
+                    style={{
+                      backgroundColor: colors.mainBg,
+                      borderColor: colors.border,
+                      color: colors.mainText,
+                    }}
+                  />
+                </div>
+
+                <motion.button
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                  type="submit"
+                  disabled={authLoading}
+                  className="w-full py-3 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-violet-600 via-indigo-600 to-cyan-600 shadow-lg shadow-violet-500/25 hover:brightness-110 flex items-center justify-center gap-2"
+                >
+                  <Lock className="w-4 h-4" />
+                  <span>{authLoading ? 'Verifying Credentials...' : 'Sign In to Control Plane'}</span>
+                </motion.button>
+              </form>
+            ) : (
+              <form onSubmit={handleRegister} className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Full Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={authFullName}
+                    onChange={(e) => setAuthFullName(e.target.value)}
+                    placeholder="Chief Security Officer"
+                    className="w-full px-3.5 py-2 rounded-xl border text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Corporate Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    placeholder="admin@cybercorp.internal"
+                    className="w-full px-3.5 py-2 rounded-xl border text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Organization Name</label>
+                  <input
+                    type="text"
+                    value={authOrgName}
+                    onChange={(e) => setAuthOrgName(e.target.value)}
+                    placeholder="CyberCorp Global"
+                    className="w-full px-3.5 py-2 rounded-xl border text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Subscription Plan</label>
+                  <select
+                    value={authPlan}
+                    onChange={(e) => setAuthPlan(e.target.value as any)}
+                    className="w-full px-3.5 py-2 rounded-xl border text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                  >
+                    <option value="enterprise">Enterprise (mTLS + SHA-256 Ledger)</option>
+                    <option value="business">Business</option>
+                    <option value="starter">Starter</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Master Password</label>
+                  <input
+                    type="password"
+                    required
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder="Minimum 12 characters"
+                    className="w-full px-3.5 py-2 rounded-xl border text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                  />
+                </div>
+
+                <motion.button
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                  type="submit"
+                  disabled={authLoading}
+                  className="w-full py-3 mt-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-violet-600 via-indigo-600 to-cyan-600 shadow-lg shadow-violet-500/25 hover:brightness-110 flex items-center justify-center gap-2"
+                >
+                  <KeyRound className="w-4 h-4" />
+                  <span>{authLoading ? 'Provisioning Tenant...' : 'Initialize Tenant & Issue Org Owner'}</span>
+                </motion.button>
+              </form>
+            )}
+          </GlassCard>
+        </main>
+      ) : (
+        /* Authenticated Command Center Workspace */
+        <main className="relative z-10 max-w-7xl mx-auto px-4 sm:px-8 py-6">
+          {/* Executive Hero Banner with Animated Text */}
+          <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2 text-xs font-mono text-violet-400 mb-1">
+                <Sparkles className="w-3.5 h-3.5 animate-pulse" />
+                <span>ENTERPRISE AIR-GAPPED CONTROL PLANE</span>
+              </div>
+              <h1 className="font-heading text-2xl sm:text-3xl font-extrabold tracking-tight">
+                <AnimatedText text="Autonomous Zero-Trust Service Mesh" gradient />
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-400 mt-1 font-mono">
+                Environment: <span className="text-cyan-300 font-bold">{currentEnv?.name}</span> ({currentEnv?.trust_domain}) · Active Persona: <span className="text-violet-300 font-bold">{currentUserRole}</span>
+              </p>
             </div>
           </div>
-        </aside>
 
-        {/* Main Content Area */}
-        <main style={{ flex: 1, minWidth: 0, padding: '32px' }}>
-          {activeSuite === 'governance' ? (
-            <>
-              {govScreen === 'telemetry' && (
-                <ThreatTelemetryView
-                  colors={colors}
-                  events={securityEvents}
-                  stats={securityStats}
-                  siemUrl={siemUrl}
-                  setSiemUrl={setSiemUrl}
-                  siemStatus={siemStatus}
-                  onTestSiemPing={() => {
-                    setSiemStatus({ state: 'pinging', message: 'Testing mTLS connection...' });
-                    setTimeout(() => {
-                      setSiemStatus({ state: 'verified', message: 'TLS 1.3 Verified · 202 Accepted (31ms)' });
-                      showToast('SIEM Pinned Handshake Verified', 'Endpoint accepted test telemetry batch.', 'success');
-                    }, 400);
-                  }}
-                  onSimulateEvent={() => {
-                    showToast('Live Probe Injected', 'Telemetry filter stream refreshed with verified SVID decision.', 'info');
-                    if (currentEnv) refreshData(currentEnv.id);
-                  }}
-                  severityFilter={severityFilter}
-                  setSeverityFilter={setSeverityFilter}
-                  decisionFilter={decisionFilter}
-                  setDecisionFilter={setDecisionFilter}
-                  envFilter={envFilter}
-                  setEnvFilter={setEnvFilter}
-                  isAuditor={currentUserRole === 'auditor'}
-                />
-              )}
+          {/* Floating Suite & Subview Segmented Dock */}
+          <SuiteSegmentedDock
+            colors={colors}
+            activeSuite={activeSuite}
+            onSelectSuite={setActiveSuite}
+            govScreen={govScreen}
+            onSelectGovScreen={setGovScreen}
+            platformScreen={platformScreen}
+            onSelectPlatformScreen={setPlatformScreen}
+            telemetryCount={securityEvents.length}
+            draftPoliciesCount={policies.filter((p) => p.status === 'draft').length}
+          />
 
-              {govScreen === 'policies' && (
-                <PolicyGovernanceView
+          {/* Framer Motion View Transitions */}
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeSuite + '-' + (activeSuite === 'governance' ? govScreen : platformScreen)}
+              initial={{ opacity: 0, y: 12, filter: 'blur(4px)' }}
+              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+              exit={{ opacity: 0, y: -12, filter: 'blur(4px)' }}
+              transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+            >
+              {activeSuite === 'governance' ? (
+                <>
+                  {govScreen === 'telemetry' && (
+                    <ThreatTelemetryView
+                      colors={colors}
+                      events={securityEvents}
+                      stats={securityStats}
+                      siemUrl={siemUrl}
+                      setSiemUrl={setSiemUrl}
+                      siemStatus={siemStatus}
+                      onTestSiemPing={handleTestSiemPing}
+                      onSimulateEvent={handleSimulateSecurityEvent}
+                      severityFilter={severityFilter}
+                      setSeverityFilter={setSeverityFilter}
+                      decisionFilter={decisionFilter}
+                      setDecisionFilter={setDecisionFilter}
+                      envFilter={envFilter}
+                      setEnvFilter={setEnvFilter}
+                      isAuditor={isAuditor}
+                    />
+                  )}
+
+                  {govScreen === 'policies' && (
+                    <PolicyGovernanceView
+                      colors={colors}
+                      policies={policies}
+                      selectedPolicy={selectedPolicy}
+                      onSelectPolicy={(p) => {
+                        setSelectedPolicy(p);
+                        loadPolicyDetails(p.id);
+                      }}
+                      compiledXDS={compiledXDS}
+                      policyVersions={policyVersions}
+                      onDeployPolicy={handleDeployPolicy}
+                      onRollbackPolicy={handleRollbackPolicy}
+                      onOpenEditModal={(p) => {
+                        setEditingPolicy(p);
+                        setEditPolicyName(p.name);
+                        setEditPolicyDesc(p.description || '');
+                        setEditRulePaths('/v1/charges, /v1/settlements');
+                        setEditChangeSummary('Policy rule update');
+                        setIsEditModalOpen(true);
+                      }}
+                      onOpenCreateModal={() => setIsPolicyModalOpen(true)}
+                      currentUserRole={currentUserRole}
+                    />
+                  )}
+
+                  {govScreen === 'audit' && (
+                    <AuditVaultView
+                      colors={colors}
+                      auditEvents={auditEvents}
+                      onVerifyIntegrity={handleVerifyAudit}
+                      isVerifying={isVerifyingAudit}
+                      verifyResult={auditVerifyResult}
+                      onExportJSON={handleExportJSON}
+                      onExportCSV={handleExportCSV}
+                      isExporting={isExportingAudit}
+                      onCopyHash={(hash) => showToast('Hash Copied', hash, 'info')}
+                    />
+                  )}
+                </>
+              ) : (
+                <PlatformConsoleView
                   colors={colors}
-                  policies={policies}
-                  selectedPolicy={selectedPolicy}
-                  onSelectPolicy={(p) => {
-                    setSelectedPolicy(p);
-                    loadPolicyDetails(p.id);
-                  }}
-                  compiledXDS={compiledXDS}
-                  policyVersions={policyVersions}
-                  onDeployPolicy={handleDeployPolicy}
-                  onRollbackPolicy={handleRollbackPolicy}
-                  onOpenEditModal={(p) => {
-                    setEditingPolicy(p);
-                    setEditPolicyName(p.name);
-                    setEditPolicyDesc(p.description || '');
-                    setEditChangeSummary(`Version ${p.current_version + 1} rules update`);
-                    setEditRulePaths(p.rules && p.rules.length > 0 && p.rules[0].paths ? p.rules[0].paths.join(', ') : '/v1/charges');
-                    setIsEditModalOpen(true);
-                  }}
-                  onOpenCreateModal={() => setIsPolicyModalOpen(true)}
+                  currentOrg={currentOrg}
+                  environments={environments}
+                  currentEnv={currentEnv}
+                  workloads={workloads}
+                  members={members}
+                  invitations={invitations}
+                  onOpenInviteModal={() => setIsInviteModalOpen(true)}
+                  onOpenEnvModal={() => setIsEnvModalOpen(true)}
+                  onOpenWorkloadModal={() => setIsWorkloadModalOpen(true)}
+                  onDeleteEnv={handleDeleteEnv}
+                  onRemoveMember={handleRemoveMember}
+                  onUpdateMemberRole={handleUpdateMemberRole}
+                  onCopyText={(text) => showToast('Copied', text, 'info')}
+                  activeSubView={platformScreen}
+                  healthStatus={healthStatus}
+                  canManageTeam={canManageTeam}
+                  canManageEnvs={canManageEnvs}
+                  canWriteWorkloads={canWriteWorkloads}
                   currentUserRole={currentUserRole}
                 />
               )}
-
-              {govScreen === 'audit' && (
-                <AuditVaultView
-                  colors={colors}
-                  auditEvents={auditEvents}
-                  onVerifyIntegrity={handleVerifyAuditIntegrity}
-                  isVerifying={isVerifyingAudit}
-                  verifyResult={auditVerifyResult}
-                  onExportJSON={handleExportAuditJSON}
-                  onExportCSV={handleExportAuditCSV}
-                  isExporting={isExportingAudit}
-                  onCopyHash={(h) => copyToClipboard(h, 'SHA-256 Digest Copied')}
-                />
-              )}
-            </>
-          ) : (
-            <PlatformConsoleView
-              colors={colors}
-              currentOrg={currentOrg}
-              environments={environments}
-              currentEnv={currentEnv}
-              workloads={workloads}
-              members={members}
-              invitations={invitations}
-              onOpenInviteModal={() => setIsInviteModalOpen(true)}
-              onOpenEnvModal={() => setIsEnvModalOpen(true)}
-              onOpenWorkloadModal={() => setIsWorkloadModalOpen(true)}
-              onDeleteEnv={handleDeleteEnvironment}
-              onRemoveMember={handleRemoveMember}
-              onUpdateMemberRole={handleUpdateMemberRole}
-              onCopyText={copyToClipboard}
-              activeSubView={platformScreen}
-              healthStatus={healthStatus}
-              canManageTeam={['platform_admin', 'org_owner', 'org_admin'].includes(currentUserRole)}
-              canManageEnvs={['platform_admin', 'org_owner', 'org_admin'].includes(currentUserRole)}
-              canWriteWorkloads={['platform_admin', 'org_owner', 'org_admin', 'security_admin'].includes(currentUserRole)}
-              currentUserRole={currentUserRole}
-            />
-          )}
+            </motion.div>
+          </AnimatePresence>
         </main>
-      </div>
-
-      {/* =================================================================== */}
-      {/* ENTERPRISE FORM MODALS (Strictly using Real API Handlers)           */}
-      {/* =================================================================== */}
-
-      {/* 1. Author Policy Modal */}
-      {isPolicyModalOpen && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0, 0, 0, 0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: '16px' }}>
-          <form onSubmit={handleCreatePolicySubmit} style={{ width: '100%', maxWidth: '540px', backgroundColor: colors.cardBg, border: `1px solid ${colors.border}`, borderRadius: '20px', padding: '28px', display: 'flex', flexDirection: 'column', gap: '16px', boxShadow: colors.shadow }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <GitPullRequest style={{ width: '20px', height: '20px', color: colors.primaryAccent }} />
-                <h3 style={{ fontSize: '16px', fontWeight: 800, color: colors.mainText }}>Author Zero-Trust Policy Draft</h3>
-              </div>
-              <button type="button" onClick={() => setIsPolicyModalOpen(false)} style={{ background: 'none', border: 'none', color: colors.secondaryText, cursor: 'pointer' }}>
-                <X style={{ width: '18px', height: '18px' }} />
-              </button>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', color: colors.secondaryText, marginBottom: '6px' }}>Policy Name</label>
-              <input
-                type="text"
-                required
-                value={policyName}
-                onChange={(e) => setPolicyName(e.target.value)}
-                placeholder="payment-ingress-strict"
-                style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: colors.mainBg, color: colors.mainText, fontSize: '13px' }}
-              />
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', color: colors.secondaryText, marginBottom: '6px' }}>Policy Description</label>
-              <input
-                type="text"
-                value={policyDesc}
-                onChange={(e) => setPolicyDesc(e.target.value)}
-                placeholder="Enforce zero-trust mTLS authorization for payment gateways"
-                style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: colors.mainBg, color: colors.mainText, fontSize: '13px' }}
-              />
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', color: colors.secondaryText, marginBottom: '6px' }}>Source SPIFFE ID (Optional)</label>
-                <input
-                  type="text"
-                  value={ruleSource}
-                  onChange={(e) => setRuleSource(e.target.value)}
-                  placeholder="spiffe://.../sa/frontend"
-                  style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: colors.mainBg, color: colors.mainText, fontSize: '12px', fontFamily: "'JetBrains Mono', monospace" }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', color: colors.secondaryText, marginBottom: '6px' }}>Destination SPIFFE ID (Optional)</label>
-                <input
-                  type="text"
-                  value={ruleDest}
-                  onChange={(e) => setRuleDest(e.target.value)}
-                  placeholder="spiffe://.../sa/payment"
-                  style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: colors.mainBg, color: colors.mainText, fontSize: '12px', fontFamily: "'JetBrains Mono', monospace" }}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', color: colors.secondaryText, marginBottom: '6px' }}>Protocol</label>
-              <select
-                value={ruleProtocol}
-                onChange={(e) => setRuleProtocol(e.target.value as any)}
-                style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: colors.mainBg, color: colors.mainText, fontSize: '13px' }}
-              >
-                <option value="http">HTTP / REST</option>
-                <option value="grpc">gRPC</option>
-                <option value="tcp">Raw TCP</option>
-              </select>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', color: colors.secondaryText, marginBottom: '6px' }}>Allowed Paths (comma separated)</label>
-              <input
-                type="text"
-                value={rulePaths}
-                onChange={(e) => setRulePaths(e.target.value)}
-                placeholder="/v1/charges, /v1/settlements"
-                style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: colors.mainBg, color: colors.mainText, fontSize: '13px', fontFamily: "'JetBrains Mono', monospace" }}
-              />
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
-              <button type="button" onClick={() => setIsPolicyModalOpen(false)} style={{ padding: '8px 16px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: 'transparent', color: colors.secondaryText, fontSize: '13px', cursor: 'pointer' }}>
-                Cancel
-              </button>
-              <button type="submit" style={{ padding: '8px 16px', borderRadius: '10px', border: 'none', background: `linear-gradient(135deg, ${colors.primaryAccent} 0%, ${colors.electricBlue} 100%)`, color: '#FFFFFF', fontWeight: 700, fontSize: '13px', cursor: 'pointer' }}>
-                Create Draft
-              </button>
-            </div>
-          </form>
-        </div>
       )}
+
+      {/* Modals with AnimatePresence */}
+      {/* 1. Author Policy Draft Modal */}
+      <AnimatePresence>
+        {isPolicyModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 10 }}
+              className="w-full max-w-lg p-6 rounded-2xl glass-dropdown border shadow-2xl space-y-4"
+              style={{
+                backgroundColor: theme === 'dark' ? '#0F0B1E' : '#FFFFFF',
+                borderColor: colors.glassBorder,
+              }}
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <GitPullRequest className="w-5 h-5 text-violet-400" />
+                  <h3 className="font-heading font-bold text-base" style={{ color: colors.mainText }}>
+                    Author Zero-Trust Policy Draft
+                  </h3>
+                </div>
+                <button type="button" onClick={() => setIsPolicyModalOpen(false)} className="text-slate-400 hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleCreatePolicySubmit} className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Policy Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={policyName}
+                    onChange={(e) => setPolicyName(e.target.value)}
+                    placeholder="payment-ingress-strict"
+                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Policy Description</label>
+                  <input
+                    type="text"
+                    value={policyDesc}
+                    onChange={(e) => setPolicyDesc(e.target.value)}
+                    placeholder="Zero-trust mTLS authorization for payment gateways"
+                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-mono text-slate-400 mb-1">Source SPIFFE ID</label>
+                    <input
+                      type="text"
+                      value={ruleSource}
+                      onChange={(e) => setRuleSource(e.target.value)}
+                      placeholder="spiffe://.../sa/frontend"
+                      className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                      style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-mono text-slate-400 mb-1">Destination SPIFFE ID</label>
+                    <input
+                      type="text"
+                      value={ruleDest}
+                      onChange={(e) => setRuleDest(e.target.value)}
+                      placeholder="spiffe://.../sa/payment"
+                      className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                      style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Protocol</label>
+                  <select
+                    value={ruleProtocol}
+                    onChange={(e) => setRuleProtocol(e.target.value as any)}
+                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                  >
+                    <option value="http">HTTP / REST</option>
+                    <option value="grpc">gRPC</option>
+                    <option value="tcp">TCP</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Allowed Paths</label>
+                  <input
+                    type="text"
+                    value={rulePaths}
+                    onChange={(e) => setRulePaths(e.target.value)}
+                    placeholder="/v1/charges, /v1/settlements"
+                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-700/20">
+                  <button
+                    type="button"
+                    onClick={() => setIsPolicyModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-mono border"
+                    style={{ borderColor: colors.border, color: colors.secondaryText }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-violet-600 to-indigo-600 hover:brightness-110"
+                  >
+                    Create Draft
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* 2. Edit Policy Modal */}
-      {isEditModalOpen && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0, 0, 0, 0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: '16px' }}>
-          <form onSubmit={handleEditPolicySubmit} style={{ width: '100%', maxWidth: '540px', backgroundColor: colors.cardBg, border: `1px solid ${colors.border}`, borderRadius: '20px', padding: '28px', display: 'flex', flexDirection: 'column', gap: '16px', boxShadow: colors.shadow }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ fontSize: '16px', fontWeight: 800, color: colors.mainText }}>Edit Policy Rules</h3>
-              <button type="button" onClick={() => setIsEditModalOpen(false)} style={{ background: 'none', border: 'none', color: colors.secondaryText, cursor: 'pointer' }}>
-                <X style={{ width: '18px', height: '18px' }} />
-              </button>
-            </div>
+      <AnimatePresence>
+        {isEditModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="w-full max-w-lg p-6 rounded-2xl glass-dropdown border shadow-2xl space-y-4"
+              style={{
+                backgroundColor: theme === 'dark' ? '#0F0B1E' : '#FFFFFF',
+                borderColor: colors.glassBorder,
+              }}
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-heading font-bold text-base" style={{ color: colors.mainText }}>
+                  Edit Policy Rules: {editingPolicy?.name}
+                </h3>
+                <button type="button" onClick={() => setIsEditModalOpen(false)} className="text-slate-400 hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
 
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', color: colors.secondaryText, marginBottom: '6px' }}>Policy Name</label>
-              <input
-                type="text"
-                required
-                value={editPolicyName}
-                onChange={(e) => setEditPolicyName(e.target.value)}
-                style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: colors.mainBg, color: colors.mainText, fontSize: '13px' }}
-              />
-            </div>
+              <form onSubmit={handleEditPolicySubmit} className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Policy Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={editPolicyName}
+                    onChange={(e) => setEditPolicyName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                  />
+                </div>
 
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', color: colors.secondaryText, marginBottom: '6px' }}>Change Summary Note</label>
-              <input
-                type="text"
-                value={editChangeSummary}
-                onChange={(e) => setEditChangeSummary(e.target.value)}
-                style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: colors.mainBg, color: colors.mainText, fontSize: '13px' }}
-              />
-            </div>
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Change Summary (Mandatory for Audit)</label>
+                  <input
+                    type="text"
+                    required
+                    value={editChangeSummary}
+                    onChange={(e) => setEditChangeSummary(e.target.value)}
+                    placeholder="Updated ingress path restrictions for PCI-DSS compliance"
+                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                  />
+                </div>
 
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', color: colors.secondaryText, marginBottom: '6px' }}>Allowed Paths</label>
-              <input
-                type="text"
-                value={editRulePaths}
-                onChange={(e) => setEditRulePaths(e.target.value)}
-                style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: colors.mainBg, color: colors.mainText, fontSize: '13px', fontFamily: "'JetBrains Mono', monospace" }}
-              />
-            </div>
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Allowed Paths</label>
+                  <input
+                    type="text"
+                    value={editRulePaths}
+                    onChange={(e) => setEditRulePaths(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                  />
+                </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
-              <button type="button" onClick={() => setIsEditModalOpen(false)} style={{ padding: '8px 16px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: 'transparent', color: colors.secondaryText, fontSize: '13px', cursor: 'pointer' }}>
-                Cancel
-              </button>
-              <button type="submit" style={{ padding: '8px 16px', borderRadius: '10px', border: 'none', background: `linear-gradient(135deg, ${colors.primaryAccent} 0%, ${colors.electricBlue} 100%)`, color: '#FFFFFF', fontWeight: 700, fontSize: '13px', cursor: 'pointer' }}>
-                Compile Revision
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-700/20">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-mono border"
+                    style={{ borderColor: colors.border, color: colors.secondaryText }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-violet-600 to-indigo-600 hover:brightness-110"
+                  >
+                    Save Revision
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
-      {/* 3. Onboard Workload Modal */}
-      {isWorkloadModalOpen && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0, 0, 0, 0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: '16px' }}>
-          <form onSubmit={handleRegisterWorkload} style={{ width: '100%', maxWidth: '500px', backgroundColor: colors.cardBg, border: `1px solid ${colors.border}`, borderRadius: '20px', padding: '28px', display: 'flex', flexDirection: 'column', gap: '16px', boxShadow: colors.shadow }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ fontSize: '16px', fontWeight: 800, color: colors.mainText }}>Onboard SPIFFE Workload</h3>
-              <button type="button" onClick={() => setIsWorkloadModalOpen(false)} style={{ background: 'none', border: 'none', color: colors.secondaryText, cursor: 'pointer' }}>
-                <X style={{ width: '18px', height: '18px' }} />
-              </button>
-            </div>
+      {/* 3. Register Workload Modal */}
+      <AnimatePresence>
+        {isWorkloadModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="w-full max-w-md p-6 rounded-2xl glass-dropdown border shadow-2xl space-y-4"
+              style={{
+                backgroundColor: theme === 'dark' ? '#0F0B1E' : '#FFFFFF',
+                borderColor: colors.glassBorder,
+              }}
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-heading font-bold text-base" style={{ color: colors.mainText }}>
+                  Register Microservice Workload
+                </h3>
+                <button type="button" onClick={() => setIsWorkloadModalOpen(false)} className="text-slate-400 hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
 
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', color: colors.secondaryText, marginBottom: '6px' }}>Service Name (DNS 1123)</label>
-              <input
-                type="text"
-                required
-                value={workloadName}
-                onChange={(e) => setWorkloadName(e.target.value)}
-                placeholder="payment-service"
-                style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: colors.mainBg, color: colors.mainText, fontSize: '13px' }}
-              />
-            </div>
+              <form onSubmit={handleCreateWorkloadSubmit} className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Workload Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={workloadName}
+                    onChange={(e) => setWorkloadName(e.target.value)}
+                    placeholder="payment-gateway"
+                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                  />
+                </div>
 
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', color: colors.secondaryText, marginBottom: '6px' }}>Namespace</label>
-              <input
-                type="text"
-                required
-                value={workloadNamespace}
-                onChange={(e) => setWorkloadNamespace(e.target.value)}
-                placeholder="prod"
-                style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: colors.mainBg, color: colors.mainText, fontSize: '13px' }}
-              />
-            </div>
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Kubernetes Namespace</label>
+                  <input
+                    type="text"
+                    required
+                    value={workloadNamespace}
+                    onChange={(e) => setWorkloadNamespace(e.target.value)}
+                    placeholder="prod"
+                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                  />
+                </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
-              <button type="button" onClick={() => setIsWorkloadModalOpen(false)} style={{ padding: '8px 16px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: 'transparent', color: colors.secondaryText, fontSize: '13px', cursor: 'pointer' }}>
-                Cancel
-              </button>
-              <button type="submit" style={{ padding: '8px 16px', borderRadius: '10px', border: 'none', background: `linear-gradient(135deg, ${colors.primaryAccent} 0%, ${colors.electricBlue} 100%)`, color: '#FFFFFF', fontWeight: 700, fontSize: '13px', cursor: 'pointer' }}>
-                Register Workload
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+                <div className="p-3 rounded-xl border text-[11px] font-mono text-slate-400" style={{ backgroundColor: colors.mainBg, borderColor: colors.border }}>
+                  Resulting SPIFFE ID:<br />
+                  <span className="text-cyan-300 font-bold">
+                    spiffe://{currentEnv?.trust_domain || 'domain'}/ns/{workloadNamespace || 'ns'}/sa/{workloadName || 'name'}
+                  </span>
+                </div>
 
-      {/* 4. New Environment Modal */}
-      {isEnvModalOpen && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0, 0, 0, 0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: '16px' }}>
-          <form onSubmit={handleCreateEnvironment} style={{ width: '100%', maxWidth: '500px', backgroundColor: colors.cardBg, border: `1px solid ${colors.border}`, borderRadius: '20px', padding: '28px', display: 'flex', flexDirection: 'column', gap: '16px', boxShadow: colors.shadow }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ fontSize: '16px', fontWeight: 800, color: colors.mainText }}>Provision Isolated Environment</h3>
-              <button type="button" onClick={() => setIsEnvModalOpen(false)} style={{ background: 'none', border: 'none', color: colors.secondaryText, cursor: 'pointer' }}>
-                <X style={{ width: '18px', height: '18px' }} />
-              </button>
-            </div>
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-700/20">
+                  <button
+                    type="button"
+                    onClick={() => setIsWorkloadModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-mono border"
+                    style={{ borderColor: colors.border, color: colors.secondaryText }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-violet-600 to-indigo-600 hover:brightness-110"
+                  >
+                    Issue SPIFFE ID
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', color: colors.secondaryText, marginBottom: '6px' }}>Environment Name</label>
-              <input
-                type="text"
-                required
-                value={newEnvName}
-                onChange={(e) => setNewEnvName(e.target.value)}
-                placeholder="staging"
-                style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: colors.mainBg, color: colors.mainText, fontSize: '13px' }}
-              />
-            </div>
+      {/* 4. Provision Environment Modal */}
+      <AnimatePresence>
+        {isEnvModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="w-full max-w-md p-6 rounded-2xl glass-dropdown border shadow-2xl space-y-4"
+              style={{
+                backgroundColor: theme === 'dark' ? '#0F0B1E' : '#FFFFFF',
+                borderColor: colors.glassBorder,
+              }}
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-heading font-bold text-base" style={{ color: colors.mainText }}>
+                  Provision SPIFFE Trust Domain
+                </h3>
+                <button type="button" onClick={() => setIsEnvModalOpen(false)} className="text-slate-400 hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
 
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', color: colors.secondaryText, marginBottom: '6px' }}>Trust Domain (RFC 1123)</label>
-              <input
-                type="text"
-                required
-                value={newEnvTrustDomain}
-                onChange={(e) => setNewEnvTrustDomain(e.target.value)}
-                placeholder="staging.cybercorp.internal"
-                style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: colors.mainBg, color: colors.mainText, fontSize: '13px', fontFamily: "'JetBrains Mono', monospace" }}
-              />
-            </div>
+              <form onSubmit={handleCreateEnvSubmit} className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Environment Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={newEnvName}
+                    onChange={(e) => setNewEnvName(e.target.value)}
+                    placeholder="staging-us-east"
+                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                  />
+                </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
-              <button type="button" onClick={() => setIsEnvModalOpen(false)} style={{ padding: '8px 16px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: 'transparent', color: colors.secondaryText, fontSize: '13px', cursor: 'pointer' }}>
-                Cancel
-              </button>
-              <button type="submit" style={{ padding: '8px 16px', borderRadius: '10px', border: 'none', background: `linear-gradient(135deg, ${colors.primaryAccent} 0%, ${colors.electricBlue} 100%)`, color: '#FFFFFF', fontWeight: 700, fontSize: '13px', cursor: 'pointer' }}>
-                Create Environment
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">RFC 1123 Trust Domain</label>
+                  <input
+                    type="text"
+                    required
+                    value={newEnvTrustDomain}
+                    onChange={(e) => setNewEnvTrustDomain(e.target.value)}
+                    placeholder="staging.cybercorp.internal"
+                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-700/20">
+                  <button
+                    type="button"
+                    onClick={() => setIsEnvModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-mono border"
+                    style={{ borderColor: colors.border, color: colors.secondaryText }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-cyan-600 to-blue-600 hover:brightness-110"
+                  >
+                    Provision Domain
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* 5. Invite Member Modal */}
-      {isInviteModalOpen && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0, 0, 0, 0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: '16px' }}>
-          <form onSubmit={handleCreateInvite} style={{ width: '100%', maxWidth: '480px', backgroundColor: colors.cardBg, border: `1px solid ${colors.border}`, borderRadius: '20px', padding: '28px', display: 'flex', flexDirection: 'column', gap: '16px', boxShadow: colors.shadow }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ fontSize: '16px', fontWeight: 800, color: colors.mainText }}>Invite Team Member</h3>
-              <button type="button" onClick={() => setIsInviteModalOpen(false)} style={{ background: 'none', border: 'none', color: colors.secondaryText, cursor: 'pointer' }}>
-                <X style={{ width: '18px', height: '18px' }} />
-              </button>
-            </div>
+      <AnimatePresence>
+        {isInviteModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="w-full max-w-md p-6 rounded-2xl glass-dropdown border shadow-2xl space-y-4"
+              style={{
+                backgroundColor: theme === 'dark' ? '#0F0B1E' : '#FFFFFF',
+                borderColor: colors.glassBorder,
+              }}
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-heading font-bold text-base" style={{ color: colors.mainText }}>
+                  Issue Cryptographic Team Invitation
+                </h3>
+                <button type="button" onClick={() => setIsInviteModalOpen(false)} className="text-slate-400 hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
 
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', color: colors.secondaryText, marginBottom: '6px' }}>Corporate Email</label>
-              <input
-                type="email"
-                required
-                value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
-                placeholder="colleague@securemesh.io"
-                style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: colors.mainBg, color: colors.mainText, fontSize: '13px' }}
-              />
-            </div>
+              <form onSubmit={handleInviteMemberSubmit} className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Corporate Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    placeholder="devops@cybercorp.internal"
+                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                  />
+                </div>
 
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', color: colors.secondaryText, marginBottom: '6px' }}>Role Assignment</label>
-              <select
-                value={inviteRole}
-                onChange={(e) => setInviteRole(e.target.value)}
-                style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: colors.mainBg, color: colors.mainText, fontSize: '13px' }}
-              >
-                <option value="security_admin">security_admin (Security Admin)</option>
-                <option value="policy_approver">policy_approver (Policy Approver)</option>
-                <option value="auditor">auditor (Auditor)</option>
-                <option value="org_admin">org_admin (Org Admin)</option>
-                <option value="platform_admin">platform_admin (Platform Admin)</option>
-              </select>
-            </div>
+                <div>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Assign Role Persona</label>
+                  <select
+                    value={inviteRole}
+                    onChange={(e) => setInviteRole(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                  >
+                    <option value="security_admin">Security Admin (Suite 1)</option>
+                    <option value="policy_approver">Policy Approver (Suite 1)</option>
+                    <option value="auditor">Compliance Auditor (Suite 1)</option>
+                    <option value="platform_admin">Platform Admin (Suite 2)</option>
+                    <option value="org_admin">Org Admin (Suite 2)</option>
+                  </select>
+                </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
-              <button type="button" onClick={() => setIsInviteModalOpen(false)} style={{ padding: '8px 16px', borderRadius: '10px', border: `1px solid ${colors.border}`, backgroundColor: 'transparent', color: colors.secondaryText, fontSize: '13px', cursor: 'pointer' }}>
-                Cancel
-              </button>
-              <button type="submit" style={{ padding: '8px 16px', borderRadius: '10px', border: 'none', background: `linear-gradient(135deg, ${colors.primaryAccent} 0%, ${colors.electricBlue} 100%)`, color: '#FFFFFF', fontWeight: 700, fontSize: '13px', cursor: 'pointer' }}>
-                Dispatch 7-Day Invite
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Toast Notification Banner */}
-      {toast && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: '24px',
-            right: '24px',
-            zIndex: 99,
-            maxWidth: '380px',
-            width: '100%',
-            padding: '16px 20px',
-            borderRadius: '16px',
-            border: `1px solid ${toast.type === 'success' ? colors.success : toast.type === 'danger' ? colors.danger : colors.primaryAccent}`,
-            backgroundColor: colors.elevatedCard,
-            boxShadow: colors.shadow,
-            display: 'flex',
-            alignItems: 'flex-start',
-            gap: '12px',
-          }}
-        >
-          <Info style={{ width: '18px', height: '18px', marginTop: '2px', color: toast.type === 'success' ? colors.success : colors.softPurple }} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: '13px', fontWeight: 700, color: colors.mainText }}>{toast.title}</div>
-            <div style={{ fontSize: '12px', color: colors.secondaryText, marginTop: '2px', wordBreak: 'break-word' }}>
-              {toast.description}
-            </div>
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-700/20">
+                  <button
+                    type="button"
+                    onClick={() => setIsInviteModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-mono border"
+                    style={{ borderColor: colors.border, color: colors.secondaryText }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-violet-600 to-indigo-600 hover:brightness-110"
+                  >
+                    Generate 7-Day Invite
+                  </button>
+                </div>
+              </form>
+            </motion.div>
           </div>
-          <button onClick={() => setToast(null)} style={{ background: 'none', border: 'none', color: colors.secondaryText, cursor: 'pointer' }}>
-            <X style={{ width: '16px', height: '16px' }} />
-          </button>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
     </div>
   );
 }

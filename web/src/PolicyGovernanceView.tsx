@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
+import { motion } from 'framer-motion';
 import { 
-  Terminal, History, RotateCcw, KeyRound, 
-  Lock, ArrowRight, Edit3, Plus
+  Terminal, History, RotateCcw, Lock, ArrowRight, Edit3, Plus,
+  GitPullRequest, CheckCircle2, ShieldCheck, Copy, Check
 } from 'lucide-react';
 import { ThemeColors } from './theme';
 import { Policy, PolicyVersion, EnvoyCompilationResult } from './types';
+import { GlassCard } from './components/GlassCard';
 
 interface PolicyGovernanceProps {
   colors: ThemeColors;
@@ -34,440 +36,343 @@ export const PolicyGovernanceView: React.FC<PolicyGovernanceProps> = ({
   currentUserRole,
 }) => {
   const [diffFormat, setDiffFormat] = useState<'JSON' | 'YAML'>('JSON');
+  const [copiedHash, setCopiedHash] = useState(false);
 
-  const cardStyle = {
-    backgroundColor: colors.cardBg,
-    borderColor: colors.border,
-    boxShadow: colors.shadow,
+  const isApprover = currentUserRole === 'policy_approver' || currentUserRole === 'org_owner';
+  const isSecurityAdmin = currentUserRole === 'security_admin' || currentUserRole === 'org_owner';
+
+  const copyConfigHash = (hash: string) => {
+    navigator.clipboard.writeText(hash);
+    setCopiedHash(true);
+    setTimeout(() => setCopiedHash(false), 2000);
   };
-
-  const primaryGradientBtn = {
-    background: `linear-gradient(135deg, ${colors.primaryAccent} 0%, ${colors.electricBlue} 100%)`,
-    color: '#FFFFFF',
-  };
-
-  const canDeploy = ['platform_admin', 'org_owner', 'policy_approver'].includes(currentUserRole);
-  const canEdit = ['platform_admin', 'org_owner', 'security_admin'].includes(currentUserRole);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
-        <div>
-          <span
+    <div className="space-y-6">
+      {/* 4-Eyes Governance Process Banner */}
+      <GlassCard
+        className="p-5 border"
+        style={{
+          backgroundColor: colors.cardBg,
+          borderColor: colors.border,
+          boxShadow: colors.shadow,
+        }}
+      >
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-violet-500/15 text-violet-400">
+              <GitPullRequest className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-heading font-bold text-sm" style={{ color: colors.mainText }}>
+                Four-Eyes Separation-of-Duties Approval Gate
+              </h3>
+              <p className="text-xs text-slate-400 font-mono">
+                Mandates that Security Admins draft policies, but only dedicated Policy Approvers can deploy to production Envoy proxies.
+              </p>
+            </div>
+          </div>
+
+          {/* Stepper Visualization */}
+          <div className="flex items-center gap-2 text-xs font-mono">
+            <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-500/15 text-amber-300 border border-amber-500/30">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+              1. Author Draft
+            </div>
+            <ArrowRight className="w-3.5 h-3.5 text-slate-500" />
+            <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-violet-500/15 text-violet-300 border border-violet-500/30">
+              <span className="h-1.5 w-1.5 rounded-full bg-violet-400" />
+              2. Four-Eyes Review
+            </div>
+            <ArrowRight className="w-3.5 h-3.5 text-slate-500" />
+            <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              3. Envoy Ingress
+            </div>
+          </div>
+        </div>
+      </GlassCard>
+
+      {/* Main Governance Workspace (Split View) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left Column (5 Cols): Policy List & Version Timeline */}
+        <div className="lg:col-span-5 space-y-6">
+          <GlassCard
+            className="p-5 border"
             style={{
-              fontSize: '11px',
-              fontFamily: "'JetBrains Mono', monospace",
-              padding: '2px 10px',
-              borderRadius: '8px',
-              border: `1px solid ${colors.border}`,
-              backgroundColor: colors.badgeBg,
-              color: colors.softPurple,
-              fontWeight: 600,
+              backgroundColor: colors.cardBg,
+              borderColor: colors.border,
+              boxShadow: colors.shadow,
             }}
           >
-            FOUR-EYES SEPARATION OF DUTIES
-          </span>
-          <h1 style={{ fontSize: '24px', fontWeight: 800, letterSpacing: '-0.02em', color: colors.mainText, marginTop: '6px' }}>
-            Policy Lifecycle & Dual-Approval Gate
-          </h1>
-          <p style={{ fontSize: '13px', marginTop: '2px', color: colors.secondaryText }}>
-            Inspect compiled Envoy xDS diffs, enforce cryptographic Two-Person sign-off, and execute targeted rollbacks.
-          </p>
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h4 className="font-heading font-bold text-sm" style={{ color: colors.mainText }}>
+                  Zero-Trust Policies
+                </h4>
+                <p className="text-[11px] text-slate-400 font-mono">
+                  {policies.length} active policy specifications
+                </p>
+              </div>
+
+              {isSecurityAdmin && (
+                <button
+                  type="button"
+                  onClick={onOpenCreateModal}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 bg-gradient-to-r from-violet-600 to-indigo-600 shadow-md shadow-violet-500/20 hover:brightness-110"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Author Draft</span>
+                </button>
+              )}
+            </div>
+
+            {/* Policy List */}
+            <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+              {policies.map((p) => {
+                const isSelected = selectedPolicy?.id === p.id;
+                const isDraft = p.status === 'draft';
+                const isDeployed = p.status === 'deployed';
+                return (
+                  <div
+                    key={p.id}
+                    onClick={() => onSelectPolicy(p)}
+                    className="p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col gap-2"
+                    style={{
+                      backgroundColor: isSelected ? colors.badgeBg : colors.mainBg,
+                      borderColor: isSelected ? colors.primaryAccent : colors.border,
+                    }}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-xs" style={{ color: colors.mainText }}>
+                        {p.name}
+                      </span>
+                      <span
+                        className={`text-[9px] font-mono px-2 py-0.5 rounded-full font-bold uppercase ${
+                          isDeployed
+                            ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                            : isDraft
+                            ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                            : 'bg-slate-500/15 text-slate-400'
+                        }`}
+                      >
+                        {p.status}
+                      </span>
+                    </div>
+
+                    <p className="text-[11px] text-slate-400 line-clamp-2">
+                      {p.description || 'No description provided.'}
+                    </p>
+
+                    <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 pt-1 border-t border-slate-700/15">
+                      <span>Rev v{p.current_version || 1}</span>
+                      <span>Rules: {p.rules ? p.rules.length : 1}</span>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {policies.length === 0 && (
+                <div className="py-12 text-center text-slate-500 text-xs font-mono">
+                  No policies authored in this environment yet.
+                </div>
+              )}
+            </div>
+          </GlassCard>
+
+          {/* Revision History & Targeted Rollback Drawer */}
+          {selectedPolicy && (
+            <GlassCard
+              className="p-5 border"
+              style={{
+                backgroundColor: colors.cardBg,
+                borderColor: colors.border,
+                boxShadow: colors.shadow,
+              }}
+            >
+              <div className="flex items-center gap-2 mb-3">
+                <History className="w-4 h-4 text-violet-400" />
+                <h4 className="font-heading font-bold text-xs uppercase tracking-wider" style={{ color: colors.mainText }}>
+                  Version Audit Timeline: {selectedPolicy.name}
+                </h4>
+              </div>
+
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {policyVersions.map((v) => (
+                  <div
+                    key={v.id || v.version}
+                    className="p-2.5 rounded-xl border text-xs flex items-center justify-between"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border }}
+                  >
+                    <div>
+                      <div className="font-bold flex items-center gap-1.5" style={{ color: colors.mainText }}>
+                        <span>v{v.version}</span>
+                        {v.version === selectedPolicy.current_version && (
+                          <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-emerald-500/15 text-emerald-400">
+                            Current
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-400 font-mono">
+                        {v.change_summary || 'Policy modification'}
+                      </div>
+                    </div>
+
+                    {isApprover && v.version !== selectedPolicy.current_version && (
+                      <button
+                        type="button"
+                        onClick={() => onRollbackPolicy(selectedPolicy.id, v.version)}
+                        className="px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold text-amber-300 bg-amber-500/15 border border-amber-500/30 flex items-center gap-1 hover:brightness-110"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        Rollback
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {policyVersions.length === 0 && (
+                  <div className="text-[11px] text-slate-500 font-mono py-2">
+                    Single revision recorded.
+                  </div>
+                )}
+              </div>
+            </GlassCard>
+          )}
         </div>
 
-        {canEdit && (
-          <button
-            onClick={onOpenCreateModal}
-            style={{
-              ...primaryGradientBtn,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '10px 18px',
-              borderRadius: '12px',
-              fontSize: '13px',
-              fontWeight: 600,
-              border: 'none',
-              cursor: 'pointer',
-            }}
-          >
-            <Plus style={{ width: '16px', height: '16px' }} />
-            <span>Author Policy Draft</span>
-          </button>
-        )}
-      </div>
-
-      {/* Policy Selector Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
-        {policies.map((pol) => {
-          const isSelected = selectedPolicy?.id === pol.id;
-          const statusColors: Record<string, { bg: string; text: string }> = {
-            draft: { bg: colors.elevatedCard, text: colors.secondaryText },
-            validated: { bg: colors.blueBadgeBg, text: colors.electricBlue },
-            deployed: { bg: colors.successBg, text: colors.success },
-            rolled_back: { bg: colors.warningBg, text: colors.warning },
-          };
-          const badgeStyle = statusColors[pol.status] || { bg: colors.elevatedCard, text: colors.secondaryText };
-
-          return (
-            <button
-              key={pol.id}
-              onClick={() => onSelectPolicy(pol)}
+        {/* Right Column (7 Cols): Live Envoy xDS Filter Preview & Actions */}
+        <div className="lg:col-span-7">
+          {selectedPolicy ? (
+            <GlassCard
+              className="p-6 border flex flex-col justify-between h-full"
               style={{
-                ...cardStyle,
-                padding: '16px',
-                borderRadius: '16px',
-                border: `1px solid ${isSelected ? colors.primaryAccent : colors.border}`,
-                backgroundColor: isSelected ? colors.elevatedCard : colors.cardBg,
-                textAlign: 'left',
-                cursor: 'pointer',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                gap: '12px',
+                backgroundColor: colors.cardBg,
+                borderColor: colors.border,
+                boxShadow: colors.shadow,
               }}
             >
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <span style={{ fontSize: '11px', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: colors.softPurple }}>
-                    {pol.id}
-                  </span>
-                  <span
-                    style={{
-                      fontSize: '10px',
-                      fontFamily: "'JetBrains Mono', monospace",
-                      fontWeight: 700,
-                      padding: '2px 8px',
-                      borderRadius: '6px',
-                      backgroundColor: badgeStyle.bg,
-                      color: badgeStyle.text,
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    {pol.status}
-                  </span>
-                </div>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: colors.mainText }}>{pol.name}</div>
-              </div>
-              <div
-                style={{
-                  paddingTop: '8px',
-                  borderTop: `1px solid ${colors.border}`,
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontSize: '11px',
-                  fontFamily: "'JetBrains Mono', monospace",
-                  color: colors.secondaryText,
-                }}
-              >
-                <span>Rules: {pol.rules?.length || 0}</span>
-                <span>v{pol.current_version}</span>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Selected Policy Approval Gate Card */}
-      {selectedPolicy && (
-        <div style={{ ...cardStyle, padding: '24px', borderRadius: '16px', border: `1px solid ${colors.border}` }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '20px' }}>
-            <div style={{ maxWidth: '640px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
-                <span style={{ fontSize: '12px', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: colors.softPurple }}>
-                  {selectedPolicy.id}
-                </span>
-                <span style={{ fontSize: '16px', fontWeight: 800, color: colors.mainText }}>{selectedPolicy.name}</span>
-                <span
-                  style={{
-                    fontSize: '11px',
-                    fontFamily: "'JetBrains Mono', monospace",
-                    padding: '2px 8px',
-                    borderRadius: '6px',
-                    backgroundColor: colors.elevatedCard,
-                    border: `1px solid ${colors.border}`,
-                    color: colors.secondaryText,
-                  }}
-                >
-                  Version {selectedPolicy.current_version}
-                </span>
-              </div>
-              <p style={{ fontSize: '13px', color: colors.secondaryText, lineHeight: '1.5' }}>
-                {selectedPolicy.description || 'Enterprise Zero-Trust Envoy xDS compilation rule'}
-              </p>
-
-              {/* Author vs Approver Identity */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '12px', fontSize: '12px', flexWrap: 'wrap' }}>
-                <div
-                  style={{
-                    padding: '6px 12px',
-                    borderRadius: '10px',
-                    border: `1px solid ${colors.border}`,
-                    backgroundColor: colors.mainBg,
-                    display: 'flex',
-                    gap: '6px',
-                  }}
-                >
-                  <span style={{ color: colors.secondaryText }}>Author:</span>
-                  <span style={{ fontFamily: "'JetBrains Mono', monospace", color: colors.mainText }}>Security Admin</span>
-                </div>
-                <ArrowRight style={{ width: '14px', height: '14px', color: colors.secondaryText }} />
-                <div
-                  style={{
-                    padding: '6px 12px',
-                    borderRadius: '10px',
-                    border: `1px solid ${colors.border}`,
-                    backgroundColor: colors.mainBg,
-                    display: 'flex',
-                    gap: '6px',
-                  }}
-                >
-                  <span style={{ color: colors.secondaryText }}>Approver Gate:</span>
-                  <span style={{ fontFamily: "'JetBrains Mono', monospace", color: colors.mainText }}>
-                    {canDeploy ? 'Authorized (policy_approver)' : 'Awaiting policy_approver sign-off'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Action Buttons */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-              {canEdit && (
-                <button
-                  onClick={() => onOpenEditModal(selectedPolicy)}
-                  style={{
-                    padding: '10px 18px',
-                    borderRadius: '12px',
-                    border: `1px solid ${colors.border}`,
-                    backgroundColor: colors.elevatedCard,
-                    color: colors.mainText,
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <Edit3 style={{ width: '16px', height: '16px' }} />
-                  <span>Edit Draft</span>
-                </button>
-              )}
-
-              {canDeploy ? (
-                <button
-                  onClick={() => onDeployPolicy(selectedPolicy.id)}
-                  style={{
-                    ...primaryGradientBtn,
-                    padding: '10px 18px',
-                    borderRadius: '12px',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    border: 'none',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <KeyRound style={{ width: '16px', height: '16px' }} />
-                  <span>Cryptographically Sign & Deploy</span>
-                </button>
-              ) : (
-                <div
-                  style={{
-                    padding: '10px 16px',
-                    borderRadius: '12px',
-                    border: `1px solid ${colors.border}`,
-                    backgroundColor: colors.elevatedCard,
-                    fontSize: '12px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    color: colors.secondaryText,
-                  }}
-                >
-                  <Lock style={{ width: '16px', height: '16px', color: colors.warning }} />
-                  <span>Four-Eyes Lock: Switch to <strong>policy_approver</strong> to sign</span>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Side-by-Side Envoy xDS Diff & Compiled Preview */}
-      <div style={{ ...cardStyle, borderRadius: '16px', border: `1px solid ${colors.border}`, overflow: 'hidden' }}>
-        <div
-          style={{
-            padding: '16px 20px',
-            borderBottom: `1px solid ${colors.border}`,
-            backgroundColor: colors.elevatedCard,
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '12px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Terminal style={{ width: '18px', height: '18px', color: colors.electricBlue }} />
-            <div>
-              <h2 style={{ fontSize: '14px', fontWeight: 700, color: colors.mainText }}>Side-by-Side Envoy xDS Compiled Filter</h2>
-              <p style={{ fontSize: '11px', fontFamily: "'JetBrains Mono', monospace", color: colors.secondaryText }}>
-                LDS/RDS Network Filter Target: envoy.filters.network.rbac
-              </p>
-            </div>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              padding: '3px',
-              borderRadius: '10px',
-              border: `1px solid ${colors.border}`,
-              backgroundColor: colors.mainBg,
-            }}
-          >
-            {['JSON', 'YAML'].map((fmt) => (
-              <button
-                key={fmt}
-                onClick={() => setDiffFormat(fmt as any)}
-                style={{
-                  padding: '4px 12px',
-                  borderRadius: '7px',
-                  fontSize: '11px',
-                  fontFamily: "'JetBrains Mono', monospace",
-                  fontWeight: 600,
-                  border: 'none',
-                  backgroundColor: diffFormat === fmt ? colors.primaryAccent : 'transparent',
-                  color: diffFormat === fmt ? '#FFFFFF' : colors.secondaryText,
-                  cursor: 'pointer',
-                }}
-              >
-                Envoy {fmt}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div style={{ padding: '20px', backgroundColor: colors.mainBg }}>
-          <pre
-            style={{
-              padding: '16px',
-              borderRadius: '12px',
-              border: `1px solid ${colors.border}`,
-              backgroundColor: colors.secondaryBg,
-              color: colors.softPurple,
-              fontFamily: "'JetBrains Mono', monospace",
-              fontSize: '12px',
-              lineHeight: '1.6',
-              overflowX: 'auto',
-              maxHeight: '400px',
-            }}
-          >
-            {compiledXDS
-              ? JSON.stringify(compiledXDS.envoy_rbac || compiledXDS, null, 2)
-              : '// Select a policy to view compiled Envoy xDS network filter rules...'}
-          </pre>
-        </div>
-      </div>
-
-      {/* Revision History & Emergency Rollback Timeline */}
-      <div style={{ ...cardStyle, padding: '24px', borderRadius: '16px', border: `1px solid ${colors.border}` }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <History style={{ width: '18px', height: '18px', color: colors.softPurple }} />
-            <h2 style={{ fontSize: '15px', fontWeight: 700, color: colors.mainText }}>Revision History & Targeted Rollback</h2>
-          </div>
-          <span style={{ fontSize: '12px', fontFamily: "'JetBrains Mono', monospace", color: colors.secondaryText }}>
-            Instant xDS ADS Snapshot Revert
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {policyVersions.map((ver) => {
-            const isCurrent = ver.version === selectedPolicy?.current_version;
-            return (
-              <div
-                key={ver.id || ver.version}
-                style={{
-                  padding: '16px',
-                  borderRadius: '12px',
-                  border: `1px solid ${isCurrent ? colors.primaryAccent : colors.border}`,
-                  backgroundColor: isCurrent ? colors.elevatedCard : colors.mainBg,
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: '12px',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
-                  <div
-                    style={{
-                      width: '10px',
-                      height: '10px',
-                      borderRadius: '50%',
-                      backgroundColor: isCurrent ? colors.success : colors.secondaryText,
-                      marginTop: '4px',
-                    }}
-                  />
+                {/* Header & Diff Selector */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-4 border-b border-slate-700/20">
                   <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span style={{ fontSize: '13px', fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", color: colors.mainText }}>
-                        Version {ver.version}
-                      </span>
-                      {isCurrent && (
-                        <span
-                          style={{
-                            fontSize: '10px',
-                            fontFamily: "'JetBrains Mono', monospace",
-                            padding: '2px 8px',
-                            borderRadius: '6px',
-                            backgroundColor: colors.successBg,
-                            color: colors.success,
-                            fontWeight: 700,
-                          }}
-                        >
-                          DEPLOYED LIVE
-                        </span>
-                      )}
-                      <span style={{ fontSize: '12px', fontFamily: "'JetBrains Mono', monospace", color: colors.secondaryText }}>
-                        · {new Date(ver.created_at).toLocaleString()}
+                    <div className="flex items-center gap-2 mb-1">
+                      <Terminal className="w-4 h-4 text-cyan-400" />
+                      <h3 className="font-heading font-extrabold text-base" style={{ color: colors.mainText }}>
+                        {selectedPolicy.name}
+                      </h3>
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30">
+                        v{selectedPolicy.current_version}
                       </span>
                     </div>
-                    <p style={{ fontSize: '12px', color: colors.secondaryText, marginTop: '4px' }}>
-                      {ver.change_summary || 'Rule set update'}
+                    <p className="text-xs text-slate-400">
+                      {selectedPolicy.description || 'Targeting SPIFFE workloads in this environment.'}
                     </p>
+                  </div>
+
+                  {/* Format Toggle */}
+                  <div className="flex items-center p-1 rounded-xl border self-start" style={{ borderColor: colors.border, backgroundColor: colors.mainBg }}>
+                    {(['JSON', 'YAML'] as const).map((fmt) => (
+                      <button
+                        key={fmt}
+                        type="button"
+                        onClick={() => setDiffFormat(fmt)}
+                        className="px-3 py-1 rounded-lg text-xs font-mono font-bold transition-all"
+                        style={{
+                          backgroundColor: diffFormat === fmt ? colors.primaryAccent : 'transparent',
+                          color: diffFormat === fmt ? '#FFFFFF' : colors.secondaryText,
+                        }}
+                      >
+                        {fmt}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
-                {!isCurrent && canDeploy && (
-                  <button
-                    onClick={() => onRollbackPolicy(selectedPolicy!.id, ver.version)}
-                    style={{
-                      padding: '8px 14px',
-                      borderRadius: '10px',
-                      border: `1px solid ${colors.border}`,
-                      backgroundColor: colors.cardBg,
-                      color: colors.mainText,
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <RotateCcw style={{ width: '14px', height: '14px', color: colors.warning }} />
-                    <span>Rollback to v{ver.version}</span>
-                  </button>
+                {/* SHA-256 Hash Badge */}
+                {compiledXDS?.config_hash && (
+                  <div className="mb-4 p-2.5 rounded-xl border flex items-center justify-between text-xs font-mono" style={{ backgroundColor: colors.mainBg, borderColor: colors.border }}>
+                    <div className="flex items-center gap-2 truncate">
+                      <ShieldCheck className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                      <span className="text-slate-400">SHA-256:</span>
+                      <span className="text-cyan-400 truncate">{compiledXDS.config_hash}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => copyConfigHash(compiledXDS.config_hash)}
+                      className="p-1 rounded-md text-slate-400 hover:text-white"
+                      title="Copy Hash"
+                    >
+                      {copiedHash ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
                 )}
+
+                {/* Syntax-Highlighted Code View */}
+                <div className="rounded-xl overflow-hidden border border-slate-800 bg-[#06040C] p-4 text-xs font-mono text-slate-300 max-h-[380px] overflow-y-auto">
+                  <pre className="leading-relaxed">
+                    <code>
+                      {compiledXDS?.envoy_rbac
+                        ? JSON.stringify(compiledXDS.envoy_rbac, null, 2)
+                        : JSON.stringify(selectedPolicy.rules || [], null, 2)}
+                    </code>
+                  </pre>
+                </div>
               </div>
-            );
-          })}
+
+              {/* Action Bar */}
+              <div className="pt-6 mt-6 border-t border-slate-700/20 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs font-mono text-slate-400">
+                  Status: <span className="font-bold uppercase text-violet-400">{selectedPolicy.status}</span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {isSecurityAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenEditModal(selectedPolicy)}
+                      className="px-4 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-colors"
+                      style={{
+                        backgroundColor: colors.mainBg,
+                        borderColor: colors.border,
+                        color: colors.mainText,
+                      }}
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Edit Rules</span>
+                    </button>
+                  )}
+
+                  {isApprover && selectedPolicy.status !== 'deployed' && (
+                    <motion.button
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.98 }}
+                      type="button"
+                      onClick={() => onDeployPolicy(selectedPolicy.id)}
+                      className="px-5 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-2 bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 shadow-lg shadow-emerald-500/25 hover:brightness-110"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Approve & Deploy to Envoy</span>
+                    </motion.button>
+                  )}
+
+                  {!isApprover && selectedPolicy.status === 'draft' && (
+                    <div className="flex items-center gap-1.5 text-xs font-mono text-amber-400 bg-amber-500/10 px-3 py-1.5 rounded-xl border border-amber-500/20">
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Requires Policy Approver Sign-Off</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </GlassCard>
+          ) : (
+            <GlassCard
+              className="p-12 border flex flex-col items-center justify-center text-center h-full text-slate-500 font-mono text-xs"
+              style={{ backgroundColor: colors.cardBg, borderColor: colors.border }}
+            >
+              <GitPullRequest className="w-8 h-8 text-slate-600 mb-2" />
+              Select a zero-trust policy to inspect its dynamic Envoy xDS compilation rules.
+            </GlassCard>
+          )}
         </div>
       </div>
     </div>

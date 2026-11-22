@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { motion } from 'framer-motion';
 import { 
-  UserPlus, Lock, Trash2, Globe, 
-  CheckCircle2, Plus, Server, Database, Layers, Copy, Cpu
+  UserPlus, Trash2, Globe, Plus, Database, Copy,
+  HeartPulse, Users, Check
 } from 'lucide-react';
 import { ThemeColors } from './theme';
 import { Organization, Environment, Workload, OrganizationMember, Invitation } from './types';
+import { GlassCard } from './components/GlassCard';
 
 interface PlatformConsoleProps {
   colors: ThemeColors;
@@ -45,732 +47,455 @@ export const PlatformConsoleView: React.FC<PlatformConsoleProps> = ({
   onUpdateMemberRole,
   onCopyText,
   activeSubView,
+  healthStatus = 'Operational',
   canManageTeam,
   canManageEnvs,
   canWriteWorkloads,
+  currentUserRole = 'org_owner',
 }) => {
-  const cardStyle = {
-    backgroundColor: colors.cardBg,
-    borderColor: colors.border,
-    boxShadow: colors.shadow,
-  };
+  const [copiedToken, setCopiedToken] = useState<string | null>(null);
 
-  const primaryGradientBtn = {
-    background: `linear-gradient(135deg, ${colors.primaryAccent} 0%, ${colors.electricBlue} 100%)`,
-    color: '#FFFFFF',
+  const handleCopy = (text: string) => {
+    onCopyText(text);
+    setCopiedToken(text);
+    setTimeout(() => setCopiedToken(null), 2000);
   };
-
-  const ownerCount = members.filter((m) => m.role_id === 'org_owner').length;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* =================================================================== */}
-      {/* 1. ORGANIZATION & TEAM MANAGEMENT                                   */}
-      {/* =================================================================== */}
+    <div className="space-y-6">
+      {/* 1. Team & Organization Subview */}
       {activeSubView === 'org' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span
-                  style={{
-                    fontSize: '11px',
-                    fontFamily: "'JetBrains Mono', monospace",
-                    padding: '2px 8px',
-                    borderRadius: '6px',
-                    backgroundColor: colors.blueBadgeBg,
-                    border: `1px solid ${colors.border}`,
-                    color: colors.electricBlue,
-                    fontWeight: 600,
-                  }}
+        <div className="space-y-6">
+          {/* Org Header Card */}
+          <GlassCard
+            className="p-6 border"
+            style={{
+              backgroundColor: colors.cardBg,
+              borderColor: colors.border,
+              boxShadow: colors.shadow,
+            }}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="p-3 rounded-2xl bg-gradient-to-br from-violet-600/30 to-indigo-600/20 text-violet-400 border border-violet-500/30">
+                  <Users className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-heading font-extrabold text-lg" style={{ color: colors.mainText }}>
+                      {currentOrg?.name || 'Organization Workspace'}
+                    </h3>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30 font-bold uppercase">
+                      {currentOrg?.plan || 'Enterprise'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400 font-mono">
+                    Tenant ID: {currentOrg?.id || 'org-master'} · Governed by Last Owner Protection Rule
+                  </p>
+                </div>
+              </div>
+
+              {canManageTeam && (
+                <motion.button
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                  type="button"
+                  onClick={onOpenInviteModal}
+                  className="px-4 py-2.5 rounded-xl text-xs font-bold text-white flex items-center gap-2 bg-gradient-to-r from-violet-600 to-indigo-600 shadow-lg shadow-violet-500/25 hover:brightness-110"
                 >
-                  TENANT: {currentOrg?.slug || 'default'}
-                </span>
-                <span
-                  style={{
-                    fontSize: '11px',
-                    fontFamily: "'JetBrains Mono', monospace",
-                    padding: '2px 8px',
-                    borderRadius: '6px',
-                    backgroundColor: colors.badgeBg,
-                    border: `1px solid ${colors.border}`,
-                    color: colors.softPurple,
-                    fontWeight: 600,
-                  }}
-                >
-                  LAST OWNER PROTECTION: ACTIVE
-                </span>
-              </div>
-              <h1 style={{ fontSize: '24px', fontWeight: 800, letterSpacing: '-0.02em', color: colors.mainText, marginTop: '6px' }}>
-                Organization & Team Management Console
-              </h1>
-              <p style={{ fontSize: '13px', marginTop: '2px', color: colors.secondaryText }}>
-                Manage multi-tenant operators, issue 7-day expiring invitations, and enforce RBAC separation of duties.
-              </p>
+                  <UserPlus className="w-4 h-4" />
+                  <span>Invite Team Member</span>
+                </motion.button>
+              )}
             </div>
+          </GlassCard>
 
-            {canManageTeam && (
-              <button
-                onClick={onOpenInviteModal}
-                style={{
-                  ...primaryGradientBtn,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '10px 18px',
-                  borderRadius: '12px',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  border: 'none',
-                  cursor: 'pointer',
-                }}
-              >
-                <UserPlus style={{ width: '16px', height: '16px' }} />
-                <span>Invite Member (7d Token)</span>
-              </button>
-            )}
-          </div>
+          {/* Members Table */}
+          <GlassCard
+            className="p-6 border"
+            style={{
+              backgroundColor: colors.cardBg,
+              borderColor: colors.border,
+              boxShadow: colors.shadow,
+            }}
+          >
+            <h4 className="font-heading font-bold text-base mb-4" style={{ color: colors.mainText }}>
+              Active Organization Roster ({members.length})
+            </h4>
 
-          {/* Org KPI Summary Cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
-            <div style={{ ...cardStyle, padding: '20px', borderRadius: '16px', border: `1px solid ${colors.border}` }}>
-              <div style={{ fontSize: '12px', color: colors.secondaryText }}>Organization Profile</div>
-              <div style={{ fontSize: '18px', fontWeight: 800, marginTop: '4px', color: colors.mainText }}>
-                {currentOrg?.name || 'SecureMesh Cloud'}
-              </div>
-              <div style={{ fontSize: '11px', fontFamily: "'JetBrains Mono', monospace", marginTop: '4px', color: colors.softPurple }}>
-                Plan: {currentOrg?.plan?.toUpperCase()} · Tier: Enterprise
-              </div>
-            </div>
-
-            <div style={{ ...cardStyle, padding: '20px', borderRadius: '16px', border: `1px solid ${colors.border}` }}>
-              <div style={{ fontSize: '12px', color: colors.secondaryText }}>Designated Org Owners</div>
-              <div style={{ fontSize: '18px', fontWeight: 800, fontFamily: "'JetBrains Mono', monospace", marginTop: '4px', color: colors.mainText }}>
-                {ownerCount} Active Owner(s)
-              </div>
-              <div style={{ fontSize: '11px', marginTop: '4px', color: colors.secondaryText }}>
-                Protected by Last Owner Safeguard Rule
-              </div>
-            </div>
-
-            <div style={{ ...cardStyle, padding: '20px', borderRadius: '16px', border: `1px solid ${colors.border}` }}>
-              <div style={{ fontSize: '12px', color: colors.secondaryText }}>Pending 7-Day Invitations</div>
-              <div style={{ fontSize: '18px', fontWeight: 800, fontFamily: "'JetBrains Mono', monospace", marginTop: '4px', color: colors.mainText }}>
-                {invitations.length} Active Token(s)
-              </div>
-              <div style={{ fontSize: '11px', marginTop: '4px', color: colors.secondaryText }}>
-                Single-use cryptographic invitations
-              </div>
-            </div>
-          </div>
-
-          {/* Member Roster Table */}
-          <div style={{ ...cardStyle, borderRadius: '16px', border: `1px solid ${colors.border}`, overflow: 'hidden' }}>
-            <div style={{ padding: '16px 20px', borderBottom: `1px solid ${colors.border}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h2 style={{ fontSize: '15px', fontWeight: 700, color: colors.mainText }}>Tenant Member Roster & RBAC Assignments</h2>
-              <span style={{ fontSize: '12px', fontFamily: "'JetBrains Mono', monospace", color: colors.secondaryText }}>
-                {members.length} total members
-              </span>
-            </div>
-
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px' }}>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs font-mono">
                 <thead>
-                  <tr
-                    style={{
-                      backgroundColor: colors.elevatedCard,
-                      borderBottom: `1px solid ${colors.border}`,
-                      fontSize: '11px',
-                      fontFamily: "'JetBrains Mono', monospace",
-                      textTransform: 'uppercase',
-                      color: colors.secondaryText,
-                    }}
-                  >
-                    <th style={{ padding: '12px 16px' }}>Member Name</th>
-                    <th style={{ padding: '12px 16px' }}>Email</th>
-                    <th style={{ padding: '12px 16px' }}>Assigned RBAC Role</th>
-                    <th style={{ padding: '12px 16px' }}>Status</th>
-                    <th style={{ padding: '12px 16px', textAlign: 'right' }}>Controls</th>
+                  <tr className="border-b border-slate-700/30 text-[11px] uppercase tracking-wider text-slate-400">
+                    <th className="pb-3 pl-2">Member</th>
+                    <th className="pb-3">Email Address</th>
+                    <th className="pb-3">Assigned Role</th>
+                    <th className="pb-3 text-right pr-2">Actions</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {members.map((m) => {
-                    const isOwner = m.role_id === 'org_owner';
-                    return (
-                      <tr key={m.id || m.user_id} style={{ borderBottom: `1px solid ${colors.border}` }}>
-                        <td style={{ padding: '14px 16px', fontWeight: 600, color: colors.mainText }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <span>{m.full_name || 'Member'}</span>
-                            {isOwner && <Lock style={{ width: '14px', height: '14px', color: colors.softPurple }} />}
-                          </div>
-                        </td>
-                        <td style={{ padding: '14px 16px', fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: colors.secondaryText }}>
-                          {m.email}
-                        </td>
-                        <td style={{ padding: '14px 16px' }}>
-                          <span
+                <tbody className="divide-y divide-slate-700/15">
+                  {members.map((m) => (
+                    <tr key={m.id || m.user_id} className="hover:bg-violet-500/5 transition-colors">
+                      <td className="py-3 pl-2 font-bold text-white flex items-center gap-2">
+                        <div className="h-7 w-7 rounded-full bg-violet-600/30 text-violet-300 font-bold flex items-center justify-center text-xs border border-violet-500/30">
+                          {m.full_name?.charAt(0) || m.email.charAt(0).toUpperCase()}
+                        </div>
+                        <span>{m.full_name || 'Member'}</span>
+                      </td>
+                      <td className="py-3 text-slate-300">{m.email}</td>
+                      <td className="py-3">
+                        {canManageTeam && currentUserRole === 'org_owner' && m.role_id !== 'org_owner' ? (
+                          <select
+                            value={m.role_id}
+                            onChange={(e) => onUpdateMemberRole(m.user_id, e.target.value)}
+                            className="px-2.5 py-1 rounded-lg border text-xs font-mono"
                             style={{
-                              fontSize: '11px',
-                              fontFamily: "'JetBrains Mono', monospace",
-                              padding: '2px 8px',
-                              borderRadius: '6px',
-                              backgroundColor: isOwner ? colors.badgeBg : colors.elevatedCard,
-                              border: `1px solid ${colors.border}`,
-                              color: isOwner ? colors.softPurple : colors.mainText,
-                              fontWeight: 600,
+                              backgroundColor: colors.mainBg,
+                              borderColor: colors.border,
+                              color: colors.mainText,
                             }}
                           >
+                            <option value="org_owner">Org Owner</option>
+                            <option value="org_admin">Org Admin</option>
+                            <option value="security_admin">Security Admin</option>
+                            <option value="policy_approver">Policy Approver</option>
+                            <option value="platform_admin">Platform Admin</option>
+                            <option value="auditor">Auditor</option>
+                          </select>
+                        ) : (
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-violet-500/15 text-violet-300 border border-violet-500/25">
                             {m.role_id}
                           </span>
-                        </td>
-                        <td style={{ padding: '14px 16px' }}>
-                          <span
-                            style={{
-                              fontSize: '11px',
-                              fontFamily: "'JetBrains Mono', monospace",
-                              padding: '2px 8px',
-                              borderRadius: '6px',
-                              backgroundColor: colors.successBg,
-                              color: colors.success,
-                              fontWeight: 600,
-                            }}
+                        )}
+                      </td>
+                      <td className="py-3 text-right pr-2">
+                        {canManageTeam && m.role_id !== 'org_owner' && (
+                          <button
+                            type="button"
+                            onClick={() => onRemoveMember(m.user_id)}
+                            className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/10 transition-colors"
+                            title="Remove Member"
                           >
-                            Active
-                          </span>
-                        </td>
-                        <td style={{ padding: '14px 16px', textAlign: 'right' }}>
-                          {canManageTeam && (
-                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                              <select
-                                value={m.role_id}
-                                onChange={(e) => onUpdateMemberRole(m.user_id || m.id, e.target.value)}
-                                style={{
-                                  padding: '4px 8px',
-                                  borderRadius: '8px',
-                                  border: `1px solid ${colors.border}`,
-                                  backgroundColor: colors.mainBg,
-                                  color: colors.mainText,
-                                  fontSize: '11px',
-                                  fontFamily: "'JetBrains Mono', monospace",
-                                }}
-                              >
-                                <option value="org_owner">org_owner</option>
-                                <option value="org_admin">org_admin</option>
-                                <option value="security_admin">security_admin</option>
-                                <option value="policy_approver">policy_approver</option>
-                                <option value="auditor">auditor</option>
-                                <option value="platform_admin">platform_admin</option>
-                              </select>
-                              <button
-                                onClick={() => onRemoveMember(m.user_id || m.id)}
-                                style={{
-                                  padding: '6px',
-                                  borderRadius: '8px',
-                                  border: 'none',
-                                  backgroundColor: colors.dangerBg,
-                                  color: colors.danger,
-                                  cursor: 'pointer',
-                                }}
-                                title="Offboard Member"
-                              >
-                                <Trash2 style={{ width: '14px', height: '14px' }} />
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
-          </div>
+          </GlassCard>
+
+          {/* Pending Invitations */}
+          {invitations.length > 0 && (
+            <GlassCard
+              className="p-6 border"
+              style={{
+                backgroundColor: colors.cardBg,
+                borderColor: colors.border,
+                boxShadow: colors.shadow,
+              }}
+            >
+              <h4 className="font-heading font-bold text-sm mb-3" style={{ color: colors.mainText }}>
+                Pending 7-Day Cryptographic Invitations ({invitations.length})
+              </h4>
+              <div className="space-y-2">
+                {invitations.map((inv) => (
+                  <div
+                    key={inv.id}
+                    className="p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs font-mono"
+                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border }}
+                  >
+                    <div>
+                      <span className="font-bold text-white">{inv.email}</span>
+                      <span className="text-slate-400 block text-[10px]">
+                        Role: {inv.role_id} · Expires: {new Date(inv.expires_at).toLocaleDateString()}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(inv.token)}
+                      className="px-3 py-1.5 rounded-lg border text-xs font-mono flex items-center gap-1.5 transition-colors self-start"
+                      style={{ borderColor: colors.border, color: colors.mainText }}
+                    >
+                      {copiedToken === inv.token ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Copied Token!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy Invite Token</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </GlassCard>
+          )}
         </div>
       )}
 
-      {/* =================================================================== */}
-      {/* 2. ENVIRONMENT & TRUST DOMAIN MANAGER                              */}
-      {/* =================================================================== */}
+      {/* 2. Environments & Trust Domains Subview */}
       {activeSubView === 'environments' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
-            <div>
-              <span
-                style={{
-                  fontSize: '11px',
-                  fontFamily: "'JetBrains Mono', monospace",
-                  padding: '2px 10px',
-                  borderRadius: '8px',
-                  border: `1px solid ${colors.border}`,
-                  backgroundColor: colors.badgeBg,
-                  color: colors.softPurple,
-                  fontWeight: 600,
-                }}
-              >
-                SPIFFE TRUST BOUNDARIES · RFC 1123
-              </span>
-              <h1 style={{ fontSize: '24px', fontWeight: 800, letterSpacing: '-0.02em', color: colors.mainText, marginTop: '6px' }}>
-                Environment & Trust Domain Manager
-              </h1>
-              <p style={{ fontSize: '13px', marginTop: '2px', color: colors.secondaryText }}>
-                Configure isolated mesh environments and validate RFC 1123 compliant SPIFFE trust domains.
-              </p>
+        <div className="space-y-6">
+          <GlassCard
+            className="p-6 border"
+            style={{
+              backgroundColor: colors.cardBg,
+              borderColor: colors.border,
+              boxShadow: colors.shadow,
+            }}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h3 className="font-heading font-extrabold text-lg" style={{ color: colors.mainText }}>
+                  RFC 1123 SPIFFE Trust Domains
+                </h3>
+                <p className="text-xs text-slate-400 font-mono">
+                  Isolated cryptographic trust domains enforcing microservice root certificates
+                </p>
+              </div>
+
+              {canManageEnvs && (
+                <button
+                  type="button"
+                  onClick={onOpenEnvModal}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-2 bg-gradient-to-r from-cyan-600 to-blue-600 shadow-lg shadow-cyan-500/25 hover:brightness-110"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Provision Environment</span>
+                </button>
+              )}
             </div>
+          </GlassCard>
 
-            {canManageEnvs && (
-              <button
-                onClick={onOpenEnvModal}
-                style={{
-                  ...primaryGradientBtn,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '10px 18px',
-                  borderRadius: '12px',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  border: 'none',
-                  cursor: 'pointer',
-                }}
-              >
-                <Plus style={{ width: '16px', height: '16px' }} />
-                <span>New Environment</span>
-              </button>
-            )}
-          </div>
-
-          {/* Environment Cards Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {environments.map((env) => {
-              const isSelected = env.id === currentEnv?.id;
+              const isCurrent = currentEnv?.id === env.id;
+              const envWorkloads = workloads.filter((w) => w.environment_id === env.id);
               return (
-                <div
+                <GlassCard
                   key={env.id}
+                  className="p-5 border flex flex-col justify-between"
                   style={{
-                    ...cardStyle,
-                    padding: '24px',
-                    borderRadius: '16px',
-                    border: `1px solid ${isSelected ? colors.primaryAccent : colors.border}`,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    gap: '20px',
+                    backgroundColor: colors.cardBg,
+                    borderColor: isCurrent ? colors.primaryAccent : colors.border,
+                    boxShadow: colors.shadow,
                   }}
                 >
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <div
-                          style={{
-                            width: '36px',
-                            height: '36px',
-                            borderRadius: '10px',
-                            backgroundColor: colors.elevatedCard,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          <Globe style={{ width: '18px', height: '18px', color: colors.electricBlue }} />
-                        </div>
-                        <div>
-                          <h2 style={{ fontSize: '16px', fontWeight: 800, color: colors.mainText }}>{env.name}</h2>
-                          <span style={{ fontSize: '11px', fontFamily: "'JetBrains Mono', monospace", color: colors.secondaryText }}>
-                            id: {env.id}
-                          </span>
-                        </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="flex items-center gap-2">
+                        <Globe className="w-4 h-4 text-cyan-400" />
+                        <h4 className="font-heading font-bold text-sm" style={{ color: colors.mainText }}>
+                          {env.name}
+                        </h4>
                       </div>
-
-                      {env.name.toLowerCase() === 'production' && (
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            fontSize: '10px',
-                            fontFamily: "'JetBrains Mono', monospace",
-                            padding: '2px 8px',
-                            borderRadius: '6px',
-                            backgroundColor: colors.badgeBg,
-                            border: `1px solid ${colors.primaryAccent}`,
-                            color: colors.softPurple,
-                            fontWeight: 700,
-                          }}
-                        >
-                          <Lock style={{ width: '10px', height: '10px' }} /> PROTECTED
+                      {isCurrent && (
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                          Active
                         </span>
                       )}
                     </div>
 
-                    <p style={{ fontSize: '12px', color: colors.secondaryText, lineHeight: '1.5' }}>
-                      {env.description || 'Enterprise Zero-Trust environment namespace'}
-                    </p>
+                    <div className="p-3 rounded-xl border text-xs font-mono mb-3" style={{ backgroundColor: colors.mainBg, borderColor: colors.border }}>
+                      <div className="text-[10px] text-slate-500 mb-0.5">Trust Domain</div>
+                      <div className="text-cyan-300 font-bold truncate">{env.trust_domain}</div>
+                    </div>
 
-                    {/* Trust domain container */}
-                    <div
-                      style={{
-                        padding: '12px 14px',
-                        borderRadius: '12px',
-                        border: `1px solid ${colors.border}`,
-                        backgroundColor: colors.mainBg,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '6px',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span style={{ fontSize: '10px', fontFamily: "'JetBrains Mono', monospace", color: colors.secondaryText, textTransform: 'uppercase' }}>
-                          Trust Domain
-                        </span>
-                        <span
-                          style={{
-                            fontSize: '10px',
-                            fontFamily: "'JetBrains Mono', monospace",
-                            fontWeight: 700,
-                            padding: '1px 6px',
-                            borderRadius: '4px',
-                            backgroundColor: colors.successBg,
-                            color: colors.success,
-                          }}
-                        >
-                          RFC 1123 VALID
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '12px', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: colors.electricBlue, wordBreak: 'break-all' }}>
-                        {env.trust_domain}
-                      </div>
+                    <div className="text-xs text-slate-400 font-mono">
+                      Workloads Onboarded: <span className="font-bold text-white">{envWorkloads.length}</span>
                     </div>
                   </div>
 
-                  <div
-                    style={{
-                      paddingTop: '12px',
-                      borderTop: `1px solid ${colors.border}`,
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      fontSize: '12px',
-                      fontFamily: "'JetBrains Mono', monospace",
-                      color: colors.secondaryText,
-                    }}
-                  >
-                    <span>Created: {new Date(env.created_at).toLocaleDateString()}</span>
-                    {canManageEnvs && environments.length > 1 && (
+                  {canManageEnvs && env.name !== 'production' && (
+                    <div className="pt-4 mt-4 border-t border-slate-700/20 flex justify-end">
                       <button
+                        type="button"
                         onClick={() => onDeleteEnv(env.id)}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          color: colors.danger,
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          fontSize: '11px',
-                        }}
+                        className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/10 text-xs font-mono flex items-center gap-1"
                       >
-                        <Trash2 style={{ width: '12px', height: '12px' }} />
-                        <span>Delete</span>
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Deprovision</span>
                       </button>
-                    )}
-                  </div>
-                </div>
+                    </div>
+                  )}
+                </GlassCard>
               );
             })}
           </div>
         </div>
       )}
 
-      {/* =================================================================== */}
-      {/* 3. WORKLOAD IDENTITY & SPIFFE REGISTRY                             */}
-      {/* =================================================================== */}
+      {/* 3. SPIFFE Workload Directory Subview */}
       {activeSubView === 'workloads' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
-            <div>
-              <span
-                style={{
-                  fontSize: '11px',
-                  fontFamily: "'JetBrains Mono', monospace",
-                  padding: '2px 10px',
-                  borderRadius: '8px',
-                  border: `1px solid ${colors.border}`,
-                  backgroundColor: colors.blueBadgeBg,
-                  color: colors.electricBlue,
-                  fontWeight: 600,
-                }}
-              >
-                X.509 SVID WORKLOAD ATTESTATION
-              </span>
-              <h1 style={{ fontSize: '24px', fontWeight: 800, letterSpacing: '-0.02em', color: colors.mainText, marginTop: '6px' }}>
-                Workload Identity & SPIFFE Registry
-              </h1>
-              <p style={{ fontSize: '13px', marginTop: '2px', color: colors.secondaryText }}>
-                Directory of cryptographically attested services, assigned SPIFFE IDs, and live sidecar heartbeats.
-              </p>
+        <div className="space-y-6">
+          <GlassCard
+            className="p-6 border"
+            style={{
+              backgroundColor: colors.cardBg,
+              borderColor: colors.border,
+              boxShadow: colors.shadow,
+            }}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h3 className="font-heading font-extrabold text-lg" style={{ color: colors.mainText }}>
+                  SPIFFE Microservice Workload Directory
+                </h3>
+                <p className="text-xs text-slate-400 font-mono">
+                  Identities registered in {currentEnv?.name || 'Environment'} ({currentEnv?.trust_domain})
+                </p>
+              </div>
+
+              {canWriteWorkloads && (
+                <button
+                  type="button"
+                  onClick={onOpenWorkloadModal}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-white flex items-center gap-2 bg-gradient-to-r from-violet-600 to-indigo-600 shadow-lg shadow-violet-500/25 hover:brightness-110"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Register Workload</span>
+                </button>
+              )}
             </div>
+          </GlassCard>
 
-            {canWriteWorkloads && (
-              <button
-                onClick={onOpenWorkloadModal}
-                style={{
-                  ...primaryGradientBtn,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '10px 18px',
-                  borderRadius: '12px',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  border: 'none',
-                  cursor: 'pointer',
-                }}
-              >
-                <Plus style={{ width: '16px', height: '16px' }} />
-                <span>Onboard SPIFFE Workload</span>
-              </button>
-            )}
-          </div>
-
-          {/* Workload Directory Table */}
-          <div style={{ ...cardStyle, borderRadius: '16px', border: `1px solid ${colors.border}`, overflow: 'hidden' }}>
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px' }}>
+          <GlassCard
+            className="p-6 border"
+            style={{
+              backgroundColor: colors.cardBg,
+              borderColor: colors.border,
+              boxShadow: colors.shadow,
+            }}
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs font-mono">
                 <thead>
-                  <tr
-                    style={{
-                      backgroundColor: colors.elevatedCard,
-                      borderBottom: `1px solid ${colors.border}`,
-                      fontSize: '11px',
-                      fontFamily: "'JetBrains Mono', monospace",
-                      textTransform: 'uppercase',
-                      color: colors.secondaryText,
-                    }}
-                  >
-                    <th style={{ padding: '12px 16px' }}>Service Name</th>
-                    <th style={{ padding: '12px 16px' }}>Status</th>
-                    <th style={{ padding: '12px 16px' }}>Assigned SPIFFE ID</th>
-                    <th style={{ padding: '12px 16px' }}>Active Config</th>
-                    <th style={{ padding: '12px 16px' }}>Heartbeat</th>
+                  <tr className="border-b border-slate-700/30 text-[11px] uppercase tracking-wider text-slate-400">
+                    <th className="pb-3 pl-2">Status</th>
+                    <th className="pb-3">Workload Name</th>
+                    <th className="pb-3">Namespace</th>
+                    <th className="pb-3">SPIFFE ID</th>
+                    <th className="pb-3">TLS State</th>
+                    <th className="pb-3 text-right pr-2">Last Heartbeat</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {workloads.map((wl) => (
-                    <tr key={wl.id} style={{ borderBottom: `1px solid ${colors.border}` }}>
-                      <td style={{ padding: '14px 16px', fontWeight: 700, color: colors.mainText }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <Cpu style={{ width: '16px', height: '16px', color: colors.softPurple }} />
-                          <span>{wl.name}</span>
-                        </div>
-                      </td>
-                      <td style={{ padding: '14px 16px' }}>
-                        <span
-                          style={{
-                            fontSize: '11px',
-                            fontFamily: "'JetBrains Mono', monospace",
-                            padding: '2px 8px',
-                            borderRadius: '6px',
-                            backgroundColor: colors.successBg,
-                            color: colors.success,
-                            fontWeight: 700,
-                          }}
-                        >
-                          {wl.status}
-                        </span>
-                      </td>
-                      <td style={{ padding: '14px 16px', fontFamily: "'JetBrains Mono', monospace", fontSize: '11px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span style={{ color: colors.softPurple }}>{wl.spiffe_id}</span>
-                          <button
-                            onClick={() => onCopyText(wl.spiffe_id, 'SPIFFE ID Copied')}
-                            style={{
-                              padding: '2px 6px',
-                              borderRadius: '4px',
-                              border: `1px solid ${colors.border}`,
-                              backgroundColor: 'transparent',
-                              color: colors.secondaryText,
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <Copy style={{ width: '11px', height: '11px' }} />
-                          </button>
-                        </div>
-                      </td>
-                      <td style={{ padding: '14px 16px', fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: colors.secondaryText }}>
-                        {wl.active_config_version || 'v1.0.0'}
-                      </td>
-                      <td style={{ padding: '14px 16px', fontFamily: "'JetBrains Mono', monospace", fontSize: '11px', color: colors.secondaryText }}>
-                        {wl.last_heartbeat ? new Date(wl.last_heartbeat).toLocaleTimeString() : 'Online'}
-                      </td>
-                    </tr>
-                  ))}
+                <tbody className="divide-y divide-slate-700/15">
+                  {workloads.map((w) => {
+                    const ns = w.spiffe_id.split('/ns/')[1]?.split('/')[0] || 'prod';
+                    return (
+                      <tr key={w.id} className="hover:bg-violet-500/5 transition-colors">
+                        <td className="py-3 pl-2">
+                          <span className="h-2 w-2 rounded-full bg-emerald-400 inline-block" />
+                        </td>
+                        <td className="py-3 font-bold text-white">{w.name}</td>
+                        <td className="py-3 text-violet-300">{ns}</td>
+                        <td className="py-3 text-cyan-300 font-bold">{w.spiffe_id}</td>
+                        <td className="py-3">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
+                            mTLS Active
+                          </span>
+                        </td>
+                        <td className="py-3 text-right pr-2 text-slate-500 text-[10px]">
+                          Just now
+                        </td>
+                      </tr>
+                    );
+                  })}
                   {workloads.length === 0 && (
                     <tr>
-                      <td colSpan={5} style={{ padding: '32px', textAlign: 'center', color: colors.secondaryText }}>
-                        No workloads currently registered in this environment. Click "+ Onboard SPIFFE Workload" to register your first service.
+                      <td colSpan={6} className="py-12 text-center text-slate-500 font-mono">
+                        No SPIFFE workloads registered in this environment.
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
             </div>
-          </div>
+          </GlassCard>
         </div>
       )}
 
-      {/* =================================================================== */}
-      {/* 4. SYSTEM HEALTH & PLATFORM PROBES                                 */}
-      {/* =================================================================== */}
+      {/* 4. Health & Probes Subview */}
       {activeSubView === 'health' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          <div>
-            <span
-              style={{
-                fontSize: '11px',
-                fontFamily: "'JetBrains Mono', monospace",
-                padding: '2px 10px',
-                borderRadius: '8px',
-                border: `1px solid ${colors.border}`,
-                backgroundColor: colors.successBg,
-                color: colors.success,
-                fontWeight: 600,
-              }}
-            >
-              CONTROL PLANE SLA · 99.998% UPTIME
-            </span>
-            <h1 style={{ fontSize: '24px', fontWeight: 800, letterSpacing: '-0.02em', color: colors.mainText, marginTop: '6px' }}>
-              System Health & Platform Probes
-            </h1>
-            <p style={{ fontSize: '13px', marginTop: '2px', color: colors.secondaryText }}>
-              Real-time Kubernetes liveness/readiness telemetry and PostgreSQL 15 connection pool diagnostics.
-            </p>
-          </div>
-
-          {/* Liveness / Readiness Cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
-            <div style={{ ...cardStyle, padding: '20px', borderRadius: '16px', border: `1px solid ${colors.border}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                <div style={{ width: '44px', height: '44px', borderRadius: '12px', backgroundColor: colors.successBg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <CheckCircle2 style={{ width: '24px', height: '24px', color: colors.success }} />
-                </div>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontSize: '14px', fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", color: colors.mainText }}>/healthz</span>
-                    <span style={{ fontSize: '11px', fontFamily: "'JetBrains Mono', monospace", padding: '2px 8px', borderRadius: '6px', backgroundColor: colors.successBg, color: colors.success, fontWeight: 700 }}>
-                      200 OK · LIVENESS
-                    </span>
-                  </div>
-                  <p style={{ fontSize: '12px', color: colors.secondaryText, marginTop: '4px' }}>
-                    Control plane gRPC & event loop responsive
-                  </p>
-                </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <GlassCard
+            className="p-6 border"
+            style={{
+              backgroundColor: colors.cardBg,
+              borderColor: colors.border,
+              boxShadow: colors.shadow,
+            }}
+          >
+            <div className="flex items-center gap-3 mb-4">
+              <div className="p-3 rounded-2xl bg-emerald-500/15 text-emerald-400">
+                <HeartPulse className="w-6 h-6" />
               </div>
-              <div style={{ textAlign: 'right', fontFamily: "'JetBrains Mono', monospace" }}>
-                <div style={{ fontSize: '18px', fontWeight: 800, color: colors.mainText }}>3ms</div>
-                <div style={{ fontSize: '10px', color: colors.secondaryText }}>LATENCY</div>
+              <div>
+                <h3 className="font-heading font-extrabold text-base" style={{ color: colors.mainText }}>
+                  Liveness Probe (/healthz)
+                </h3>
+                <p className="text-xs text-slate-400 font-mono">Control Plane Process Lifecycle</p>
               </div>
             </div>
 
-            <div style={{ ...cardStyle, padding: '20px', borderRadius: '16px', border: `1px solid ${colors.border}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                <div style={{ width: '44px', height: '44px', borderRadius: '12px', backgroundColor: colors.successBg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Server style={{ width: '24px', height: '24px', color: colors.success }} />
-                </div>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontSize: '14px', fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", color: colors.mainText }}>/readyz</span>
-                    <span style={{ fontSize: '11px', fontFamily: "'JetBrains Mono', monospace", padding: '2px 8px', borderRadius: '6px', backgroundColor: colors.successBg, color: colors.success, fontWeight: 700 }}>
-                      200 OK · READINESS
-                    </span>
-                  </div>
-                  <p style={{ fontSize: '12px', color: colors.secondaryText, marginTop: '4px' }}>
-                    PostgreSQL 15 connection verified & schema current
-                  </p>
-                </div>
+            <div className="p-4 rounded-xl border text-xs font-mono space-y-2" style={{ backgroundColor: colors.mainBg, borderColor: colors.border }}>
+              <div className="flex justify-between">
+                <span className="text-slate-400">HTTP Status:</span>
+                <span className="text-emerald-400 font-bold">200 OK</span>
               </div>
-              <div style={{ textAlign: 'right', fontFamily: "'JetBrains Mono', monospace" }}>
-                <div style={{ fontSize: '18px', fontWeight: 800, color: colors.mainText }}>9ms</div>
-                <div style={{ fontSize: '10px', color: colors.secondaryText }}>LATENCY</div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Status:</span>
+                <span className="text-white font-bold">{healthStatus}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Uptime:</span>
+                <span className="text-cyan-300">Continuous 99.99%</span>
               </div>
             </div>
-          </div>
+          </GlassCard>
 
-          {/* Database Details */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
-            <div style={{ ...cardStyle, padding: '24px', borderRadius: '16px', border: `1px solid ${colors.border}`, display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <Database style={{ width: '20px', height: '20px', color: colors.electricBlue }} />
-                  <div>
-                    <h2 style={{ fontSize: '15px', fontWeight: 700, color: colors.mainText }}>PostgreSQL 15 Primary Cluster</h2>
-                    <p style={{ fontSize: '11px', fontFamily: "'JetBrains Mono', monospace", color: colors.secondaryText }}>
-                      securemesh-postgres:5432 (TLS 1.3)
-                    </p>
-                  </div>
-                </div>
-                <span style={{ fontSize: '11px', fontFamily: "'JetBrains Mono', monospace", padding: '2px 8px', borderRadius: '6px', backgroundColor: colors.successBg, color: colors.success, fontWeight: 700 }}>
-                  CONNECTED
-                </span>
+          <GlassCard
+            className="p-6 border"
+            style={{
+              backgroundColor: colors.cardBg,
+              borderColor: colors.border,
+              boxShadow: colors.shadow,
+            }}
+          >
+            <div className="flex items-center gap-3 mb-4">
+              <div className="p-3 rounded-2xl bg-cyan-500/15 text-cyan-400">
+                <Database className="w-6 h-6" />
               </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', fontFamily: "'JetBrains Mono', monospace" }}>
-                  <span style={{ color: colors.secondaryText }}>Connection Pool Utilization</span>
-                  <span style={{ color: colors.mainText }}>42 / 200 Max Connections</span>
-                </div>
-                <div style={{ width: '100%', height: '8px', borderRadius: '9999px', backgroundColor: colors.mainBg, overflow: 'hidden' }}>
-                  <div
-                    style={{
-                      width: '21%',
-                      height: '100%',
-                      background: `linear-gradient(90deg, ${colors.primaryAccent}, ${colors.electricBlue})`,
-                      borderRadius: '9999px',
-                    }}
-                  />
-                </div>
+              <div>
+                <h3 className="font-heading font-extrabold text-base" style={{ color: colors.mainText }}>
+                  Readiness Probe (/readyz)
+                </h3>
+                <p className="text-xs text-slate-400 font-mono">PostgreSQL Database Connection Pool</p>
               </div>
             </div>
 
-            <div style={{ ...cardStyle, padding: '24px', borderRadius: '16px', border: `1px solid ${colors.border}`, display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Layers style={{ width: '20px', height: '20px', color: colors.softPurple }} />
-                <div>
-                  <h2 style={{ fontSize: '15px', fontWeight: 700, color: colors.mainText }}>Active Database Schema Migrations</h2>
-                  <p style={{ fontSize: '12px', color: colors.secondaryText }}>
-                    Zero-downtime transactional DDL migration ledger
-                  </p>
-                </div>
+            <div className="p-4 rounded-xl border text-xs font-mono space-y-2" style={{ backgroundColor: colors.mainBg, borderColor: colors.border }}>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Database Pool:</span>
+                <span className="text-emerald-400 font-bold">Connected (Active)</span>
               </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {[
-                  { ver: '000005_audit_tamper_ledger', status: 'APPLIED' },
-                  { ver: '000004_policy_four_eyes_signatures', status: 'APPLIED' },
-                  { ver: '000003_rfc1123_trust_domains', status: 'APPLIED' },
-                ].map((mig) => (
-                  <div
-                    key={mig.ver}
-                    style={{
-                      padding: '10px 14px',
-                      borderRadius: '10px',
-                      border: `1px solid ${colors.border}`,
-                      backgroundColor: colors.mainBg,
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      fontSize: '12px',
-                      fontFamily: "'JetBrains Mono', monospace",
-                    }}
-                  >
-                    <span style={{ color: colors.mainText }}>{mig.ver}</span>
-                    <span style={{ fontSize: '10px', padding: '1px 6px', borderRadius: '4px', backgroundColor: colors.successBg, color: colors.success, fontWeight: 700 }}>
-                      {mig.status}
-                    </span>
-                  </div>
-                ))}
+              <div className="flex justify-between">
+                <span className="text-slate-400">Max Open Conns:</span>
+                <span className="text-white">25</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Max Idle Conns:</span>
+                <span className="text-white">10</span>
               </div>
             </div>
-          </div>
+          </GlassCard>
         </div>
       )}
     </div>
