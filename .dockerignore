@@ -1,0 +1,12 @@
+.git
+.github
+.vscode
+node_modules
+bin/
+tmp/
+dist/
+*.log
+*.exe
+.env
+.env.local
+coverage.out

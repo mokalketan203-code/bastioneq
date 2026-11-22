@@ -1,0 +1,105 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: securemesh-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${SECUREMESH_DB_NAME:-securemesh}
+      POSTGRES_USER: ${SECUREMESH_DB_USER:-securemesh_admin}
+      POSTGRES_PASSWORD: ${SECUREMESH_DB_PASSWORD:-local_dev_secret_password_do_not_use_in_prod}
+    ports:
+      - "${SECUREMESH_DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./migrations/000001_initial_schema.up.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SECUREMESH_DB_USER:-securemesh_admin} -d ${SECUREMESH_DB_NAME:-securemesh}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - securemesh-net
+
+  controlplane:
+    build:
+      context: .
+      dockerfile: Dockerfile.controlplane
+    container_name: securemesh-controlplane
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SECUREMESH_ENV: ${SECUREMESH_ENV:-development}
+      SECUREMESH_SERVER_PORT: 8080
+      SECUREMESH_SERVER_HOST: 0.0.0.0
+      SECUREMESH_DB_BACKEND: postgres
+      SECUREMESH_DB_HOST: postgres
+      SECUREMESH_DB_PORT: 5432
+      SECUREMESH_DB_USER: ${SECUREMESH_DB_USER:-securemesh_admin}
+      SECUREMESH_DB_PASSWORD: ${SECUREMESH_DB_PASSWORD:-local_dev_secret_password_do_not_use_in_prod}
+      SECUREMESH_DB_NAME: ${SECUREMESH_DB_NAME:-securemesh}
+      SECUREMESH_DB_SSLMODE: disable
+      SECUREMESH_JWT_SECRET: ${SECUREMESH_JWT_SECRET:-dev-secret-minimum-32-characters-for-securemesh-local-tests}
+      SECUREMESH_JWT_ISSUER: ${SECUREMESH_JWT_ISSUER:-securemesh-auth}
+      SECUREMESH_CORS_ALLOWED_ORIGINS: ${SECUREMESH_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:80}
+    ports:
+      - "${SECUREMESH_CONTROLPLANE_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+    networks:
+      - securemesh-net
+
+  dashboard:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: securemesh-dashboard
+    restart: unless-stopped
+    depends_on:
+      controlplane:
+        condition: service_healthy
+    ports:
+      - "${SECUREMESH_DASHBOARD_PORT:-3000}:80"
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:80/"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    networks:
+      - securemesh-net
+
+  agent:
+    build:
+      context: .
+      dockerfile: Dockerfile.agent
+    container_name: securemesh-agent
+    restart: unless-stopped
+    depends_on:
+      controlplane:
+        condition: service_healthy
+    environment:
+      SECUREMESH_CP_URL: http://controlplane:8080
+      SECUREMESH_WORKLOAD_ID: wl-demo-default
+      SECUREMESH_ORG_ID: org-demo
+      SECUREMESH_ENV_ID: env-prod
+      SECUREMESH_SPIFFE_ID: spiffe://securemesh.internal/ns/production/sa/demo
+      SECUREMESH_BEARER_TOKEN: ${SECUREMESH_AGENT_TOKEN:-mock-demo-token}
+      SECUREMESH_HEARTBEAT_INTERVAL: 15s
+      SECUREMESH_LOG_LEVEL: info
+    networks:
+      - securemesh-net
+
+volumes:
+  postgres_data:
+    driver: local
+
+networks:
+  securemesh-net:
+    driver: bridge
