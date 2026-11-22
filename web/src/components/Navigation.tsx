@@ -91,7 +91,7 @@ export const Navigation: React.FC<NavigationProps> = ({
         {/* Desktop Controls (Role Switcher, Environment Selector, Theme, Profile) */}
         <div className="hidden md:flex items-center gap-3">
           {/* Trust Domain / Environment Selector */}
-          {environments.length > 0 && (
+          {currentUser && environments.length > 0 && (
             <div className="relative">
               <button
                 type="button"
@@ -152,82 +152,84 @@ export const Navigation: React.FC<NavigationProps> = ({
           )}
 
           {/* 6-Role Switcher Dropdown */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setIsRoleDropdownOpen(!isRoleDropdownOpen)}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-mono transition-all border shadow-sm"
-              style={{
-                backgroundColor: colors.badgeBg,
-                borderColor: colors.primaryAccent,
-                color: colors.primaryAccent,
-              }}
-            >
-              <UserCog className="w-3.5 h-3.5 text-violet-400" />
-              <span className="font-bold tracking-wide">{activeRoleMeta.label}</span>
-              <span className="px-1.5 py-0.2 rounded-full text-[9px] font-semibold bg-violet-500/20 text-violet-300">
-                {activeRoleMeta.suite === 'governance' ? 'SUITE 1' : 'SUITE 2'}
-              </span>
-              <ChevronDown className="w-3 h-3 opacity-70" />
-            </button>
+          {currentUser && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setIsRoleDropdownOpen(!isRoleDropdownOpen)}
+                className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-mono transition-all border shadow-sm"
+                style={{
+                  backgroundColor: colors.badgeBg,
+                  borderColor: colors.primaryAccent,
+                  color: colors.primaryAccent,
+                }}
+              >
+                <UserCog className="w-3.5 h-3.5 text-violet-400" />
+                <span className="font-bold tracking-wide">{activeRoleMeta.label}</span>
+                <span className="px-1.5 py-0.2 rounded-full text-[9px] font-semibold bg-violet-500/20 text-violet-300">
+                  {activeRoleMeta.suite === 'governance' ? 'SUITE 1' : 'SUITE 2'}
+                </span>
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
 
-            <AnimatePresence>
-              {isRoleDropdownOpen && (
-                <motion.div
-                  initial={{ opacity: 0, y: 8, scale: 0.95 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 8, scale: 0.95 }}
-                  transition={{ duration: 0.15 }}
-                  className="absolute right-0 mt-2 w-80 rounded-2xl p-2.5 shadow-2xl glass-dropdown z-50 border"
-                  style={{
-                    backgroundColor: theme === 'dark' ? '#0F0B1E' : '#FFFFFF',
-                    borderColor: colors.border,
-                  }}
-                >
-                  <div className="px-3 py-2 text-[10px] font-mono uppercase tracking-wider text-slate-400 border-b border-slate-700/30 mb-1 flex items-center justify-between">
-                    <span>Simulate Role Persona</span>
-                    <Sparkles className="w-3 h-3 text-violet-400" />
-                  </div>
-                  <div className="space-y-1">
-                    {Object.entries(ROLES_METADATA).map(([roleKey, meta]) => {
-                      const isSelected = currentRole === roleKey;
-                      return (
-                        <button
-                          key={roleKey}
-                          type="button"
-                          onClick={() => {
-                            onSwitchRole(roleKey);
-                            setIsRoleDropdownOpen(false);
-                          }}
-                          className="w-full text-left p-2.5 rounded-xl text-xs transition-all flex flex-col gap-1 border"
-                          style={{
-                            backgroundColor: isSelected ? colors.badgeBg : 'transparent',
-                            borderColor: isSelected ? colors.primaryAccent : 'transparent',
-                          }}
-                        >
-                          <div className="flex items-center justify-between w-full">
-                            <span className="font-bold" style={{ color: colors.mainText }}>
-                              {meta.label}
-                            </span>
-                            <span
-                              className="text-[9px] font-mono px-2 py-0.5 rounded-full"
-                              style={{
-                                backgroundColor: meta.suite === 'governance' ? 'rgba(139,92,246,0.15)' : 'rgba(56,189,248,0.15)',
-                                color: meta.suite === 'governance' ? '#C4B5FD' : '#38BDF8',
-                              }}
-                            >
-                              {meta.suite === 'governance' ? 'Governance' : 'Platform'}
-                            </span>
-                          </div>
-                          <p className="text-[11px] leading-tight text-slate-400">{meta.summary}</p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
+              <AnimatePresence>
+                {isRoleDropdownOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8, scale: 0.95 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 8, scale: 0.95 }}
+                    transition={{ duration: 0.15 }}
+                    className="absolute right-0 mt-2 w-80 rounded-2xl p-2.5 shadow-2xl glass-dropdown z-50 border"
+                    style={{
+                      backgroundColor: theme === 'dark' ? '#0F0B1E' : '#FFFFFF',
+                      borderColor: colors.border,
+                    }}
+                  >
+                    <div className="px-3 py-2 text-[10px] font-mono uppercase tracking-wider text-slate-400 border-b border-slate-700/30 mb-1 flex items-center justify-between">
+                      <span>Simulate Role Persona</span>
+                      <Sparkles className="w-3 h-3 text-violet-400" />
+                    </div>
+                    <div className="space-y-1">
+                      {Object.entries(ROLES_METADATA).map(([roleKey, meta]) => {
+                        const isSelected = currentRole === roleKey;
+                        return (
+                          <button
+                            key={roleKey}
+                            type="button"
+                            onClick={() => {
+                              onSwitchRole(roleKey);
+                              setIsRoleDropdownOpen(false);
+                            }}
+                            className="w-full text-left p-2.5 rounded-xl text-xs transition-all flex flex-col gap-1 border"
+                            style={{
+                              backgroundColor: isSelected ? colors.badgeBg : 'transparent',
+                              borderColor: isSelected ? colors.primaryAccent : 'transparent',
+                            }}
+                          >
+                            <div className="flex items-center justify-between w-full">
+                              <span className="font-bold" style={{ color: colors.mainText }}>
+                                {meta.label}
+                              </span>
+                              <span
+                                className="text-[9px] font-mono px-2 py-0.5 rounded-full"
+                                style={{
+                                  backgroundColor: meta.suite === 'governance' ? 'rgba(139,92,246,0.15)' : 'rgba(56,189,248,0.15)',
+                                  color: meta.suite === 'governance' ? '#C4B5FD' : '#38BDF8',
+                                }}
+                              >
+                                {meta.suite === 'governance' ? 'Governance' : 'Platform'}
+                              </span>
+                            </div>
+                            <p className="text-[11px] leading-tight text-slate-400">{meta.summary}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          )}
 
           {/* Theme Toggle Button */}
           <motion.button
@@ -290,14 +292,16 @@ export const Navigation: React.FC<NavigationProps> = ({
           >
             {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-violet-600" />}
           </button>
-          <button
-            type="button"
-            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-            className="p-2 rounded-xl border text-violet-400"
-            style={{ backgroundColor: colors.mainBg, borderColor: colors.border }}
-          >
-            {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
+          {currentUser && (
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+              className="p-2 rounded-xl border text-violet-400"
+              style={{ backgroundColor: colors.mainBg, borderColor: colors.border }}
+            >
+              {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+          )}
         </div>
       </div>
 
