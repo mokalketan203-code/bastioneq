@@ -126,8 +126,43 @@ export interface AuditEvent {
   action: string;
   resource_type: string;
   resource_id: string;
+  ip_address?: string;
   payload_hash: string;
   payload?: Record<string, any>;
+  hash_verified?: boolean;
+}
+
+export interface SecurityStats {
+  total_events: number;
+  permitted_count: number;
+  denied_count: number;
+  denied_unauthorized: number;
+  denied_expired_cert: number;
+  rate_limited: number;
+  critical_alerts: number;
+  warning_alerts: number;
+  allowed_percentage: number;
+  decisions_breakdown: Record<string, number>;
+  severity_breakdown: Record<string, number>;
+}
+
+export interface AuditVerificationReport {
+  organization_id: string;
+  exported_at: string;
+  total_records: number;
+  integrity_status: 'VERIFIED_UNMODIFIED' | 'TAMPER_DETECTED';
+  all_hashes_valid: boolean;
+  events: AuditEvent[];
+}
+
+export interface AlertWebhookConfig {
+  id: string;
+  organization_id: string;
+  webhook_url: string;
+  secret_token?: string;
+  enabled: boolean;
+  events_filter: string[];
+  updated_at?: string;
 }
 
 export interface OrganizationMember {

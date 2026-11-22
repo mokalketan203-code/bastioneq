@@ -13,7 +13,6 @@ import (
 	"github.com/securemesh/securemesh/internal/auth"
 	"github.com/securemesh/securemesh/internal/config"
 	"github.com/securemesh/securemesh/internal/database"
-	"github.com/securemesh/securemesh/internal/models"
 	"github.com/securemesh/securemesh/internal/telemetry"
 )
 
@@ -63,6 +62,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	workloadH := handlers.NewWorkloadHandler(s.store)
 	policyH := handlers.NewPolicyHandler(s.store)
 	agentH := handlers.NewAgentHandler(s.store)
+	telemetryH := handlers.NewTelemetryHandler(s.store)
 
 	// Public Health Probes
 	mux.HandleFunc("/healthz", healthH.Liveness)
@@ -444,56 +444,69 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 		}
 	})
 
-	// Security Telemetry Events
+	// Security Telemetry Events & Metrics
 	mux.HandleFunc("/v1/security/events", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost:
-			authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				var ev models.SecurityEvent
-				if err := handlers.ReadJSON(r, &ev); err != nil {
-					handlers.WriteError(w, r, http.StatusBadRequest, "INVALID_BODY", "Invalid security event")
-					return
-				}
-				claims := middleware.GetClaims(r.Context())
-				ev.OrganizationID = claims.OrganizationID
-				_ = s.store.RecordSecurityEvent(r.Context(), &ev)
-				handlers.WriteJSON(w, http.StatusCreated, map[string]string{"status": "recorded"})
-			})).ServeHTTP(w, r)
+			authMiddleware(http.HandlerFunc(telemetryH.RecordSecurityEvent)).ServeHTTP(w, r)
 		case http.MethodGet:
-			authMiddleware(middleware.RequirePermission(auth.PermAuditRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				claims := middleware.GetClaims(r.Context())
-				envID := r.URL.Query().Get("environment_id")
-				events, err := s.store.ListSecurityEvents(r.Context(), claims.OrganizationID, envID, 50)
-				if err != nil {
-					handlers.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to retrieve security events")
-					return
-				}
-				handlers.WriteJSON(w, http.StatusOK, events)
-			}))).ServeHTTP(w, r)
+			authMiddleware(middleware.RequirePermission(auth.PermAuditRead)(http.HandlerFunc(telemetryH.ListSecurityEvents))).ServeHTTP(w, r)
 		default:
 			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
 		}
 	})
 
-	// Audit Events
+	mux.HandleFunc("/v1/security/stats", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+			return
+		}
+		authMiddleware(middleware.RequirePermission(auth.PermAuditRead)(http.HandlerFunc(telemetryH.GetSecurityStats))).ServeHTTP(w, r)
+	})
+
+	// SIEM Alert Webhooks
+	mux.HandleFunc("/v1/security/alerts/webhook", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			authMiddleware(middleware.RequirePermission(auth.PermAuditRead)(http.HandlerFunc(telemetryH.GetAlertWebhook))).ServeHTTP(w, r)
+		case http.MethodPost:
+			authMiddleware(middleware.RequirePermission(auth.PermPolicyWrite)(http.HandlerFunc(telemetryH.SaveAlertWebhook))).ServeHTTP(w, r)
+		default:
+			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+		}
+	})
+
+	mux.HandleFunc("/v1/security/alerts/test", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+			return
+		}
+		authMiddleware(middleware.RequirePermission(auth.PermPolicyWrite)(http.HandlerFunc(telemetryH.TestAlertWebhook))).ServeHTTP(w, r)
+	})
+
+	// Audit Events, Integrity Verification & Tamper-Evident Export
 	mux.HandleFunc("/v1/audit-events", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
 			return
 		}
-		authMiddleware(middleware.RequirePermission(auth.PermAuditRead)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			claims := middleware.GetClaims(r.Context())
-			orgID := claims.OrganizationID
-			if claims.IsPlatformAdmin {
-				orgID = r.URL.Query().Get("organization_id")
-			}
-			events, err := s.store.ListAuditEvents(r.Context(), orgID, 50)
-			if err != nil {
-				handlers.WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to retrieve audit events")
-				return
-			}
-			handlers.WriteJSON(w, http.StatusOK, events)
-		}))).ServeHTTP(w, r)
+		authMiddleware(middleware.RequirePermission(auth.PermAuditRead)(http.HandlerFunc(telemetryH.ListAuditEvents))).ServeHTTP(w, r)
+	})
+
+	mux.HandleFunc("/v1/audit-events/export", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+			return
+		}
+		authMiddleware(middleware.RequirePermission(auth.PermAuditRead)(http.HandlerFunc(telemetryH.ExportAuditEvents))).ServeHTTP(w, r)
+	})
+
+	mux.HandleFunc("/v1/audit-events/verify", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed")
+			return
+		}
+		authMiddleware(middleware.RequirePermission(auth.PermAuditRead)(http.HandlerFunc(telemetryH.VerifyAuditIntegrity))).ServeHTTP(w, r)
 	})
 
 	// Agent Endpoints

@@ -184,3 +184,54 @@ type AuditEvent struct {
 	Payload        map[string]interface{} `json:"payload,omitempty"`
 	PayloadHash    string                 `json:"payload_hash"`
 }
+
+// SecurityStats represents telemetry aggregate metrics.
+type SecurityStats struct {
+	TotalEvents        int            `json:"total_events"`
+	PermittedCount     int            `json:"permitted_count"`
+	DeniedCount        int            `json:"denied_count"`
+	DeniedUnauthorized int            `json:"denied_unauthorized"`
+	DeniedExpiredCert  int            `json:"denied_expired_cert"`
+	RateLimited        int            `json:"rate_limited"`
+	CriticalAlerts     int            `json:"critical_alerts"`
+	WarningAlerts      int            `json:"warning_alerts"`
+	AllowedPercentage  float64        `json:"allowed_percentage"`
+	DecisionsBreakdown map[string]int `json:"decisions_breakdown"`
+	SeverityBreakdown  map[string]int `json:"severity_breakdown"`
+}
+
+// AuditVerificationReport represents the cryptographic audit trail integrity report.
+type AuditVerificationReport struct {
+	OrganizationID  string            `json:"organization_id"`
+	ExportedAt      time.Time         `json:"exported_at"`
+	TotalRecords    int               `json:"total_records"`
+	IntegrityStatus string            `json:"integrity_status"` // VERIFIED_UNMODIFIED, TAMPER_DETECTED
+	AllHashesValid  bool              `json:"all_hashes_valid"`
+	Events          []AuditExportItem `json:"events"`
+}
+
+// AuditExportItem represents an audit event enriched with cryptographic hash validation status.
+type AuditExportItem struct {
+	ID           string                 `json:"id"`
+	Timestamp    time.Time              `json:"timestamp"`
+	ActorID      string                 `json:"actor_id"`
+	ActorRole    string                 `json:"actor_role"`
+	Action       string                 `json:"action"`
+	ResourceType string                 `json:"resource_type"`
+	ResourceID   string                 `json:"resource_id"`
+	IPAddress    string                 `json:"ip_address,omitempty"`
+	Payload      map[string]interface{} `json:"payload,omitempty"`
+	PayloadHash  string                 `json:"payload_hash"`
+	HashVerified bool                   `json:"hash_verified"`
+}
+
+// AlertWebhookConfig represents a SIEM or webhook endpoint for forwarding critical events.
+type AlertWebhookConfig struct {
+	ID             string    `json:"id"`
+	OrganizationID string    `json:"organization_id"`
+	WebhookURL     string    `json:"webhook_url"`
+	SecretToken    string    `json:"secret_token,omitempty"`
+	Enabled        bool      `json:"enabled"`
+	EventsFilter   []string  `json:"events_filter"` // e.g. ["CRITICAL", "DENIED_UNAUTHORIZED"]
+	UpdatedAt      time.Time `json:"updated_at"`
+}

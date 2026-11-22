@@ -79,6 +79,10 @@ type Store interface {
 	ListAuditEvents(ctx context.Context, orgID string, limit int) ([]*models.AuditEvent, error)
 	RecordSecurityEvent(ctx context.Context, event *models.SecurityEvent) error
 	ListSecurityEvents(ctx context.Context, orgID string, envID string, limit int) ([]*models.SecurityEvent, error)
+
+	// Webhooks & Alerts
+	GetAlertWebhook(ctx context.Context, orgID string) (*models.AlertWebhookConfig, error)
+	SaveAlertWebhook(ctx context.Context, cfg *models.AlertWebhookConfig) error
 }
 
 // MemoryStore is an in-memory, thread-safe implementation of Store for development and testing.
@@ -98,6 +102,7 @@ type MemoryStore struct {
 	securityEvents   []*models.SecurityEvent
 	invitations      map[string]*models.Invitation
 	invitationTokens map[string]string // token -> invitation ID
+	alertWebhooks    map[string]*models.AlertWebhookConfig
 	healthy          bool
 }
 
@@ -118,6 +123,7 @@ func NewMemoryStore() *MemoryStore {
 		securityEvents:   make([]*models.SecurityEvent, 0),
 		invitations:      make(map[string]*models.Invitation),
 		invitationTokens: make(map[string]string),
+		alertWebhooks:    make(map[string]*models.AlertWebhookConfig),
 		healthy:          true,
 	}
 	store.SeedDefaults()
@@ -258,6 +264,12 @@ func (m *MemoryStore) SeedDefaults() {
 		}
 	}
 	if !hasAuditEvent {
+		initPayload := map[string]interface{}{
+			"policy": pol.Name,
+			"status": "deployed",
+		}
+		pb, _ := json.Marshal(initPayload)
+		pHash := sha256.Sum256(pb)
 		m.auditLogs = append(m.auditLogs, &models.AuditEvent{
 			ID:             "aud-ev-1",
 			OrganizationID: org.ID,
@@ -267,11 +279,8 @@ func (m *MemoryStore) SeedDefaults() {
 			Action:         "POLICY_DEPLOY",
 			ResourceType:   "policy",
 			ResourceID:     pol.ID,
-			PayloadHash:    hashStr,
-			Payload: map[string]interface{}{
-				"policy": pol.Name,
-				"status": "deployed",
-			},
+			PayloadHash:    hex.EncodeToString(pHash[:]),
+			Payload:        initPayload,
 		})
 	}
 
@@ -911,4 +920,26 @@ func (m *MemoryStore) ListSecurityEvents(ctx context.Context, orgID string, envI
 		}
 	}
 	return out, nil
+}
+
+func (m *MemoryStore) GetAlertWebhook(ctx context.Context, orgID string) (*models.AlertWebhookConfig, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	cfg, ok := m.alertWebhooks[orgID]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return cfg, nil
+}
+
+func (m *MemoryStore) SaveAlertWebhook(ctx context.Context, cfg *models.AlertWebhookConfig) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if cfg.UpdatedAt.IsZero() {
+		cfg.UpdatedAt = time.Now().UTC()
+	}
+	m.alertWebhooks[cfg.OrganizationID] = cfg
+	return nil
 }

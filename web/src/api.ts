@@ -1,5 +1,5 @@
 import { 
-  Organization, Environment, Workload, Policy, PolicyVersion, EnvoyCompilationResult, SecurityEvent, AuditEvent, SimulationResult,
+  Organization, Environment, Workload, Policy, PolicyVersion, EnvoyCompilationResult, SecurityEvent, SecurityStats, AuditEvent, AuditVerificationReport, AlertWebhookConfig, SimulationResult,
   AuthResponse, UserProfileResponse, RoleDefinition, OrganizationMember, Invitation 
 } from './types';
 
@@ -147,10 +147,42 @@ export const api = {
       }
     ),
 
-  // Telemetry & Auditing
-  listSecurityEvents: (envId?: string) =>
-    request<SecurityEvent[]>(envId ? `/v1/security/events?environment_id=${envId}` : '/v1/security/events'),
-  listAuditEvents: () => request<AuditEvent[]>('/v1/audit-events'),
+  // Telemetry & Auditing (Sprint 6)
+  listSecurityEvents: (params?: { environment_id?: string; decision?: string; severity?: string; source_identity?: string; limit?: number }) => {
+    const q = new URLSearchParams();
+    if (params?.environment_id) q.set('environment_id', params.environment_id);
+    if (params?.decision) q.set('decision', params.decision);
+    if (params?.severity) q.set('severity', params.severity);
+    if (params?.source_identity) q.set('source_identity', params.source_identity);
+    if (params?.limit) q.set('limit', String(params.limit));
+    const qs = q.toString();
+    return request<SecurityEvent[]>(qs ? `/v1/security/events?${qs}` : '/v1/security/events');
+  },
+  getSecurityStats: (envId?: string) =>
+    request<SecurityStats>(envId ? `/v1/security/stats?environment_id=${envId}` : '/v1/security/stats'),
+  listAuditEvents: (params?: { action?: string; resource_type?: string; limit?: number }) => {
+    const q = new URLSearchParams();
+    if (params?.action) q.set('action', params.action);
+    if (params?.resource_type) q.set('resource_type', params.resource_type);
+    if (params?.limit) q.set('limit', String(params.limit));
+    const qs = q.toString();
+    return request<AuditEvent[]>(qs ? `/v1/audit-events?${qs}` : '/v1/audit-events');
+  },
+  exportAuditEventsJSON: (limit = 1000) =>
+    request<AuditVerificationReport>(`/v1/audit-events/export?format=json&limit=${limit}`),
+  getAuditExportCSVUrl: (limit = 1000) => `/v1/audit-events/export?format=csv&limit=${limit}`,
+  verifyAuditIntegrity: () =>
+    request<{ organization_id: string; total_events: number; verified_events: number; tampered_events: number; all_hashes_valid: boolean; integrity_status: string; verified_at: string }>(
+      '/v1/audit-events/verify'
+    ),
+  getAlertWebhook: () => request<AlertWebhookConfig>('/v1/security/alerts/webhook'),
+  saveAlertWebhook: (data: { webhook_url: string; secret_token?: string; enabled: boolean; events_filter?: string[] }) =>
+    request<AlertWebhookConfig>('/v1/security/alerts/webhook', { method: 'POST', body: JSON.stringify(data) }),
+  testAlertWebhook: () =>
+    request<{ status: string; webhook_url: string; delivered: boolean; delivery_error?: string; payload: any }>(
+      '/v1/security/alerts/test',
+      { method: 'POST' }
+    ),
 
   // Team & Organization Management (Sprint 3)
   listMembers: (orgId: string) => request<OrganizationMember[]>(`/v1/organizations/${orgId}/members`),

@@ -3,12 +3,12 @@ import {
   Shield, Server, Lock, FileText, AlertTriangle, 
   CheckCircle, Play, Building, Activity, RefreshCw, X, PlusCircle,
   LogOut, User as UserIcon, ArrowRight, UserPlus, Users, Mail, Trash2, Copy, Check,
-  History, Code, Edit3, RotateCcw
+  History, Code, Edit3, RotateCcw, Download, Bell, CheckCircle2, Filter, Send
 } from 'lucide-react';
 import { api, getSessionToken } from './api';
 import { 
-  Organization, Environment, Workload, Policy, PolicyVersion, EnvoyCompilationResult, SecurityEvent, 
-  AuditEvent, SimulationResult, PolicyRule, User, OrganizationMember, Invitation 
+  Organization, Environment, Workload, Policy, PolicyVersion, EnvoyCompilationResult, SecurityEvent, SecurityStats,
+  AuditEvent, SimulationResult, PolicyRule, User, OrganizationMember, Invitation, AlertWebhookConfig
 } from './types';
 
 function isWorkloadOnline(w: Workload): boolean {
@@ -125,6 +125,22 @@ export function App() {
   const [simMethod, setSimMethod] = useState('POST');
   const [simPath, setSimPath] = useState('/v1/charges');
   const [simResult, setSimResult] = useState<SimulationResult | null>(null);
+
+  // Sprint 6: Security Telemetry & Audit Export State
+  const [securityStats, setSecurityStats] = useState<SecurityStats | null>(null);
+  const [filterDecision, setFilterDecision] = useState<string>('ALL');
+  const [filterSeverity, setFilterSeverity] = useState<string>('ALL');
+  const [filterSourceQuery, setFilterSourceQuery] = useState<string>('');
+  const [isExportingAudit, setIsExportingAudit] = useState<boolean>(false);
+  const [auditVerifyResult, setAuditVerifyResult] = useState<{ total_events: number; verified_events: number; tampered_events: number; integrity_status: string } | null>(null);
+  const [isVerifyingAudit, setIsVerifyingAudit] = useState<boolean>(false);
+  const [isWebhookModalOpen, setIsWebhookModalOpen] = useState<boolean>(false);
+  const [, setWebhookConfig] = useState<AlertWebhookConfig | null>(null);
+  const [webhookUrlInput, setWebhookUrlInput] = useState<string>('');
+  const [webhookSecretInput, setWebhookSecretInput] = useState<string>('');
+  const [webhookEnabledInput, setWebhookEnabledInput] = useState<boolean>(true);
+  const [isTestingWebhook, setIsTestingWebhook] = useState<boolean>(false);
+  const [webhookTestResult, setWebhookTestResult] = useState<string | null>(null);
 
   // RBAC Permission Gates derived from active role
   const canWriteWorkloads = ['platform_admin', 'org_owner', 'org_admin', 'security_admin', 'automation_client'].includes(currentUserRole);
@@ -402,18 +418,20 @@ export function App() {
   async function refreshData(envId: string, orgId?: string) {
     try {
       const activeOrgId = orgId || currentOrg?.id;
-      const [wList, pList, sEvents, aEvents, mList, iList] = await Promise.all([
+      const [wList, pList, sEvents, aEvents, mList, iList, sStats] = await Promise.all([
         api.listWorkloads(envId).catch(() => []),
         api.listPolicies(envId).catch(() => []),
-        api.listSecurityEvents(envId).catch(() => []),
+        api.listSecurityEvents({ environment_id: envId }).catch(() => []),
         api.listAuditEvents().catch(() => []),
         activeOrgId ? api.listMembers(activeOrgId).catch(() => []) : Promise.resolve([]),
         activeOrgId ? api.listInvitations(activeOrgId).catch(() => []) : Promise.resolve([]),
+        api.getSecurityStats(envId).catch(() => null),
       ]);
       setWorkloads(wList);
       setPolicies(pList);
       setSecurityEvents(sEvents);
       setAuditEvents(aEvents);
+      if (sStats) setSecurityStats(sStats);
       if (mList.length > 0) setMembers(mList);
       if (iList.length > 0) setInvitations(iList);
 
@@ -685,6 +703,119 @@ export function App() {
       setTimeout(() => setSuccessMsg(null), 5000);
     } catch (e: any) {
       setErrorMsg(`Rollback failed: ${e.message}`);
+    }
+  }
+
+  // Sprint 6: Audit Export & Integrity Verification Handlers
+  async function handleExportAuditJSON() {
+    setIsExportingAudit(true);
+    try {
+      const report = await api.exportAuditEventsJSON(1000);
+      const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(report, null, 2));
+      const downloadAnchor = document.createElement('a');
+      downloadAnchor.setAttribute('href', dataStr);
+      downloadAnchor.setAttribute('download', `securemesh-audit-report-${Date.now()}.json`);
+      document.body.appendChild(downloadAnchor);
+      downloadAnchor.click();
+      downloadAnchor.remove();
+      setSuccessMsg(`Audit trail exported as JSON (${report.total_records} records, ${report.integrity_status})`);
+      setTimeout(() => setSuccessMsg(null), 4000);
+    } catch (e: any) {
+      setErrorMsg(`Export failed: ${e.message}`);
+    } finally {
+      setIsExportingAudit(false);
+    }
+  }
+
+  async function handleExportAuditCSV() {
+    setIsExportingAudit(true);
+    try {
+      const token = getSessionToken();
+      const res = await fetch(api.getAuditExportCSVUrl(1000), {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error('Failed to generate CSV export');
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `securemesh-audit-${Date.now()}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      setSuccessMsg('Audit trail successfully exported as CSV');
+      setTimeout(() => setSuccessMsg(null), 4000);
+    } catch (e: any) {
+      setErrorMsg(`CSV Export failed: ${e.message}`);
+    } finally {
+      setIsExportingAudit(false);
+    }
+  }
+
+  async function handleVerifyAuditIntegrity() {
+    setIsVerifyingAudit(true);
+    try {
+      const res = await api.verifyAuditIntegrity();
+      setAuditVerifyResult(res);
+      if (res.all_hashes_valid) {
+        setSuccessMsg(`100% Cryptographic Integrity Verified: All ${res.total_events} audit events have valid SHA-256 hashes.`);
+      } else {
+        setErrorMsg(`TAMPERING DETECTED: ${res.tampered_events} audit events failed cryptographic hash validation.`);
+      }
+      setTimeout(() => setSuccessMsg(null), 6000);
+    } catch (e: any) {
+      setErrorMsg(`Integrity verification failed: ${e.message}`);
+    } finally {
+      setIsVerifyingAudit(false);
+    }
+  }
+
+  // Sprint 6: SIEM Webhook Handlers
+  async function openWebhookModal() {
+    setWebhookTestResult(null);
+    try {
+      const cfg = await api.getAlertWebhook();
+      setWebhookConfig(cfg);
+      setWebhookUrlInput(cfg.webhook_url || '');
+      setWebhookSecretInput(cfg.secret_token || '');
+      setWebhookEnabledInput(cfg.enabled);
+    } catch {
+      setWebhookUrlInput('');
+      setWebhookSecretInput('');
+      setWebhookEnabledInput(true);
+    }
+    setIsWebhookModalOpen(true);
+  }
+
+  async function handleSaveWebhook(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const saved = await api.saveAlertWebhook({
+        webhook_url: webhookUrlInput.trim(),
+        secret_token: webhookSecretInput.trim(),
+        enabled: webhookEnabledInput,
+        events_filter: ['CRITICAL', 'DENIED_UNAUTHORIZED', 'DENIED_EXPIRED_CERT'],
+      });
+      setWebhookConfig(saved);
+      setSuccessMsg('SIEM alert webhook endpoint updated successfully');
+      setTimeout(() => setSuccessMsg(null), 4000);
+      setIsWebhookModalOpen(false);
+    } catch (e: any) {
+      setErrorMsg(`Failed to save webhook: ${e.message}`);
+    }
+  }
+
+  async function handleTestWebhook() {
+    setIsTestingWebhook(true);
+    setWebhookTestResult(null);
+    try {
+      const res = await api.testAlertWebhook();
+      setWebhookTestResult(res.delivered ? 'Alert successfully delivered to webhook endpoint!' : `Test dispatched (Note: ${res.delivery_error || 'Response received'})`);
+    } catch (e: any) {
+      setWebhookTestResult(`Test dispatch error: ${e.message}`);
+    } finally {
+      setIsTestingWebhook(false);
     }
   }
 
@@ -1826,29 +1957,136 @@ export function App() {
           {/* TAB 5: SECURITY TELEMETRY */}
           {activeTab === 'security' && (
             <div>
-              <h1 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '8px' }}>Security Telemetry Events</h1>
-              <p style={{ fontSize: '13px', color: '#94a3b8', marginBottom: '20px' }}>Real-time proxy enforcement decisions and anomalous connection attempts</p>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                <div>
+                  <h1 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '4px' }}>Security Telemetry Events</h1>
+                  <p style={{ fontSize: '13px', color: '#94a3b8' }}>Real-time proxy enforcement decisions, threat rejections, and anomalous SPIFFE connection attempts</p>
+                </div>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    onClick={openWebhookModal}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '8px 14px',
+                      backgroundColor: '#1e293b',
+                      border: '1px solid #334155',
+                      borderRadius: '6px',
+                      color: '#38bdf8',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <Bell style={{ width: '15px', height: '15px' }} />
+                    SIEM Alert Webhook
+                  </button>
+                  <button
+                    onClick={() => currentEnv && refreshData(currentEnv.id)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '8px 14px',
+                      backgroundColor: '#0284c7',
+                      border: 'none',
+                      borderRadius: '6px',
+                      color: '#ffffff',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <RefreshCw style={{ width: '14px', height: '14px' }} />
+                    Refresh Feed
+                  </button>
+                </div>
+              </div>
 
+              {/* KPI Summary Cards */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', marginBottom: '20px' }}>
+                <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', padding: '16px' }}>
+                  <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>Total Ingress Decisions</div>
+                  <div style={{ fontSize: '24px', fontWeight: 700, color: '#f8fafc' }}>{securityStats?.total_events ?? securityEvents.length}</div>
+                  <div style={{ fontSize: '11px', color: '#38bdf8', marginTop: '4px' }}>Telemetry events logged</div>
+                </div>
+                <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', padding: '16px' }}>
+                  <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>Allowed Traffic</div>
+                  <div style={{ fontSize: '24px', fontWeight: 700, color: '#34d399' }}>{securityStats?.permitted_count ?? 0}</div>
+                  <div style={{ fontSize: '11px', color: '#34d399', marginTop: '4px' }}>{securityStats?.allowed_percentage ?? 100}% compliance rate</div>
+                </div>
+                <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', padding: '16px' }}>
+                  <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>Threats Blocked</div>
+                  <div style={{ fontSize: '24px', fontWeight: 700, color: '#f87171' }}>{securityStats?.denied_count ?? 0}</div>
+                  <div style={{ fontSize: '11px', color: '#fca5a5', marginTop: '4px' }}>Unauthorized / Expired certs</div>
+                </div>
+                <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', padding: '16px' }}>
+                  <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>Critical Alerts</div>
+                  <div style={{ fontSize: '24px', fontWeight: 700, color: '#eab308' }}>{securityStats?.critical_alerts ?? 0}</div>
+                  <div style={{ fontSize: '11px', color: '#fde047', marginTop: '4px' }}>SIEM forwardable alerts</div>
+                </div>
+              </div>
+
+              {/* Filtering Controls */}
+              <div style={{ display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '16px', backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', padding: '12px 16px' }}>
+                <Filter style={{ width: '16px', height: '16px', color: '#94a3b8' }} />
+                <span style={{ fontSize: '12px', fontWeight: 600, color: '#cbd5e1' }}>Filter Decisions:</span>
+                <select
+                  value={filterDecision}
+                  onChange={(e) => setFilterDecision(e.target.value)}
+                  style={{ backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', padding: '6px 10px', fontSize: '12px' }}
+                >
+                  <option value="ALL">All Decisions</option>
+                  <option value="PERMITTED">PERMITTED</option>
+                  <option value="DENIED_UNAUTHORIZED">DENIED_UNAUTHORIZED</option>
+                  <option value="DENIED_EXPIRED_CERT">DENIED_EXPIRED_CERT</option>
+                  <option value="RATE_LIMITED">RATE_LIMITED</option>
+                </select>
+
+                <span style={{ fontSize: '12px', fontWeight: 600, color: '#cbd5e1', marginLeft: '8px' }}>Severity:</span>
+                <select
+                  value={filterSeverity}
+                  onChange={(e) => setFilterSeverity(e.target.value)}
+                  style={{ backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', padding: '6px 10px', fontSize: '12px' }}
+                >
+                  <option value="ALL">All Severities</option>
+                  <option value="INFO">INFO</option>
+                  <option value="WARNING">WARNING</option>
+                  <option value="CRITICAL">CRITICAL</option>
+                </select>
+
+                <input
+                  type="text"
+                  placeholder="Filter by caller SPIFFE identity..."
+                  value={filterSourceQuery}
+                  onChange={(e) => setFilterSourceQuery(e.target.value)}
+                  style={{ flex: 1, backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', padding: '6px 12px', fontSize: '12px', fontFamily: 'monospace' }}
+                />
+              </div>
+
+              {/* Security Events Table */}
               <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', overflow: 'hidden' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
                   <thead>
                     <tr style={{ borderBottom: '1px solid #1e293b', color: '#94a3b8' }}>
                       <th style={{ padding: '12px 16px' }}>Timestamp</th>
                       <th style={{ padding: '12px 16px' }}>Decision</th>
+                      <th style={{ padding: '12px 16px' }}>Severity</th>
                       <th style={{ padding: '12px 16px' }}>Source SPIFFE ID</th>
                       <th style={{ padding: '12px 16px' }}>Destination SPIFFE ID</th>
-                      <th style={{ padding: '12px 16px' }}>Request Target</th>
+                      <th style={{ padding: '12px 16px' }}>Target</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {securityEvents.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} style={{ padding: '24px', textAlign: 'center', color: '#64748b' }}>
-                          No security events recorded in the current timeframe.
-                        </td>
-                      </tr>
-                    ) : (
-                      securityEvents.map((ev) => (
+                    {securityEvents
+                      .filter((ev) => {
+                        if (filterDecision !== 'ALL' && ev.decision !== filterDecision) return false;
+                        if (filterSeverity !== 'ALL' && ev.severity !== filterSeverity) return false;
+                        if (filterSourceQuery && !ev.source_identity.toLowerCase().includes(filterSourceQuery.toLowerCase())) return false;
+                        return true;
+                      })
+                      .map((ev) => (
                         <tr key={ev.id} style={{ borderBottom: '1px solid #1e293b' }}>
                           <td style={{ padding: '12px 16px', color: '#94a3b8' }}>{new Date(ev.timestamp).toLocaleTimeString()}</td>
                           <td style={{ padding: '12px 16px' }}>
@@ -1863,11 +2101,29 @@ export function App() {
                               {ev.decision}
                             </span>
                           </td>
+                          <td style={{ padding: '12px 16px' }}>
+                            <span style={{
+                              padding: '2px 8px',
+                              borderRadius: '10px',
+                              fontSize: '10px',
+                              fontWeight: 700,
+                              backgroundColor: ev.severity === 'CRITICAL' ? '#450a0a' : ev.severity === 'WARNING' ? '#422006' : '#1e293b',
+                              color: ev.severity === 'CRITICAL' ? '#fca5a5' : ev.severity === 'WARNING' ? '#fde047' : '#94a3b8'
+                            }}>
+                              {ev.severity || 'INFO'}
+                            </span>
+                          </td>
                           <td style={{ padding: '12px 16px', fontFamily: 'monospace', color: '#38bdf8' }}>{ev.source_identity}</td>
                           <td style={{ padding: '12px 16px', fontFamily: 'monospace', color: '#f8fafc' }}>{ev.destination_identity}</td>
                           <td style={{ padding: '12px 16px', color: '#cbd5e1' }}>{ev.method} {ev.path}</td>
                         </tr>
-                      ))
+                      ))}
+                    {securityEvents.length === 0 && (
+                      <tr>
+                        <td colSpan={6} style={{ padding: '24px', textAlign: 'center', color: '#64748b' }}>
+                          No security events recorded in the current timeframe.
+                        </td>
+                      </tr>
                     )}
                   </tbody>
                 </table>
@@ -1878,9 +2134,100 @@ export function App() {
           {/* TAB 6: AUDIT */}
           {activeTab === 'audit' && (
             <div>
-              <h1 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '8px' }}>Tamper-Resistant Audit Log</h1>
-              <p style={{ fontSize: '13px', color: '#94a3b8', marginBottom: '20px' }}>Append-only compliance audit trail with cryptographic SHA-256 payload integrity</p>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                <div>
+                  <h1 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '4px' }}>Tamper-Resistant Audit Log</h1>
+                  <p style={{ fontSize: '13px', color: '#94a3b8' }}>Append-only compliance audit trail with cryptographic SHA-256 payload integrity verification</p>
+                </div>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    onClick={handleVerifyAuditIntegrity}
+                    disabled={isVerifyingAudit}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '8px 14px',
+                      backgroundColor: '#1e293b',
+                      border: '1px solid #334155',
+                      borderRadius: '6px',
+                      color: '#34d399',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      cursor: isVerifyingAudit ? 'wait' : 'pointer'
+                    }}
+                  >
+                    <CheckCircle2 style={{ width: '15px', height: '15px' }} />
+                    {isVerifyingAudit ? 'Verifying Hashes...' : 'Verify Cryptographic Integrity'}
+                  </button>
+                  <button
+                    onClick={handleExportAuditJSON}
+                    disabled={isExportingAudit}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '8px 14px',
+                      backgroundColor: '#1e293b',
+                      border: '1px solid #334155',
+                      borderRadius: '6px',
+                      color: '#38bdf8',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      cursor: isExportingAudit ? 'wait' : 'pointer'
+                    }}
+                  >
+                    <Download style={{ width: '15px', height: '15px' }} />
+                    Export JSON
+                  </button>
+                  <button
+                    onClick={handleExportAuditCSV}
+                    disabled={isExportingAudit}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '8px 14px',
+                      backgroundColor: '#0284c7',
+                      border: 'none',
+                      borderRadius: '6px',
+                      color: '#ffffff',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      cursor: isExportingAudit ? 'wait' : 'pointer'
+                    }}
+                  >
+                    <Download style={{ width: '15px', height: '15px' }} />
+                    Export CSV
+                  </button>
+                </div>
+              </div>
 
+              {/* Verification Status Banner */}
+              {auditVerifyResult && (
+                <div style={{
+                  padding: '12px 16px',
+                  borderRadius: '8px',
+                  marginBottom: '16px',
+                  backgroundColor: auditVerifyResult.integrity_status === 'VERIFIED_UNMODIFIED' ? 'rgba(5, 150, 105, 0.15)' : 'rgba(220, 38, 38, 0.15)',
+                  border: `1px solid ${auditVerifyResult.integrity_status === 'VERIFIED_UNMODIFIED' ? '#059669' : '#dc2626'}`,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '12px'
+                }}>
+                  <CheckCircle2 style={{ width: '20px', height: '20px', color: auditVerifyResult.integrity_status === 'VERIFIED_UNMODIFIED' ? '#34d399' : '#f87171' }} />
+                  <div>
+                    <span style={{ fontSize: '13px', fontWeight: 600, color: '#f8fafc' }}>
+                      Cryptographic Audit Status: {auditVerifyResult.integrity_status}
+                    </span>
+                    <p style={{ fontSize: '12px', color: '#cbd5e1', margin: 0 }}>
+                      Validated {auditVerifyResult.verified_events} of {auditVerifyResult.total_events} payload SHA-256 hashes against immutable records.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Audit Table */}
               <div style={{ backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', overflow: 'hidden' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
                   <thead>
@@ -1889,7 +2236,7 @@ export function App() {
                       <th style={{ padding: '12px 16px' }}>Actor</th>
                       <th style={{ padding: '12px 16px' }}>Action</th>
                       <th style={{ padding: '12px 16px' }}>Resource</th>
-                      <th style={{ padding: '12px 16px' }}>Cryptographic Hash</th>
+                      <th style={{ padding: '12px 16px' }}>Payload Integrity</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1899,7 +2246,23 @@ export function App() {
                         <td style={{ padding: '12px 16px', color: '#f8fafc' }}>{a.actor_id} ({a.actor_role})</td>
                         <td style={{ padding: '12px 16px', fontWeight: 600, color: '#38bdf8' }}>{a.action}</td>
                         <td style={{ padding: '12px 16px', color: '#cbd5e1' }}>{a.resource_type}:{a.resource_id.substring(0, 8)}...</td>
-                        <td style={{ padding: '12px 16px', fontFamily: 'monospace', fontSize: '11px', color: '#64748b' }}>{a.payload_hash.substring(0, 16)}...</td>
+                        <td style={{ padding: '12px 16px' }}>
+                          <span style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            fontFamily: 'monospace',
+                            fontSize: '11px',
+                            padding: '2px 8px',
+                            borderRadius: '4px',
+                            backgroundColor: '#090d16',
+                            border: '1px solid #1e293b',
+                            color: a.hash_verified !== false ? '#34d399' : '#f87171'
+                          }}>
+                            {a.hash_verified !== false ? <Check style={{ width: '11px', height: '11px' }} /> : <AlertTriangle style={{ width: '11px', height: '11px' }} />}
+                            SHA256: {a.payload_hash.substring(0, 12)}...
+                          </span>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -2804,6 +3167,119 @@ export function App() {
                 >
                   {isUpdatingPolicy ? 'Saving & Compiling...' : `Save Revision ${editingPolicy.current_version + 1}`}
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 7: SIEM ALERT WEBHOOK CONFIGURATION */}
+      {isWebhookModalOpen && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0, 0, 0, 0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}>
+          <div style={{ backgroundColor: '#0f172a', border: '1px solid #334155', borderRadius: '8px', width: '100%', maxWidth: '540px', padding: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <Bell style={{ color: '#38bdf8', width: '22px', height: '22px' }} />
+                <div>
+                  <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc', margin: 0 }}>SIEM Alert Forwarding</h2>
+                  <span style={{ fontSize: '12px', color: '#94a3b8' }}>Forward CRITICAL threats and unauthorized ingress to Splunk / Elastic / Datadog</span>
+                </div>
+              </div>
+              <button onClick={() => setIsWebhookModalOpen(false)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>
+                <X style={{ width: '20px', height: '20px' }} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveWebhook}>
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Webhook Destination URL</label>
+                <input
+                  type="url"
+                  required
+                  placeholder="https://siem-collector.acme.com/api/v1/alerts"
+                  value={webhookUrlInput}
+                  onChange={(e) => setWebhookUrlInput(e.target.value)}
+                  style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px', fontFamily: 'monospace' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '6px' }}>Authorization Secret Token (Optional)</label>
+                <input
+                  type="password"
+                  placeholder="Bearer token or HMAC secret header"
+                  value={webhookSecretInput}
+                  onChange={(e) => setWebhookSecretInput(e.target.value)}
+                  style={{ width: '100%', padding: '8px 12px', backgroundColor: '#090d16', border: '1px solid #334155', borderRadius: '4px', color: '#f8fafc', fontSize: '13px' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <input
+                  type="checkbox"
+                  id="webhookEnabled"
+                  checked={webhookEnabledInput}
+                  onChange={(e) => setWebhookEnabledInput(e.target.checked)}
+                  style={{ accentColor: '#0284c7', width: '16px', height: '16px', cursor: 'pointer' }}
+                />
+                <label htmlFor="webhookEnabled" style={{ fontSize: '13px', color: '#cbd5e1', cursor: 'pointer' }}>
+                  Enable automatic forwarding for high-severity threat events
+                </label>
+              </div>
+
+              {webhookTestResult && (
+                <div style={{
+                  padding: '8px 12px',
+                  borderRadius: '4px',
+                  marginBottom: '16px',
+                  fontSize: '12px',
+                  backgroundColor: webhookTestResult.includes('error') ? '#450a0a' : 'rgba(5, 150, 105, 0.2)',
+                  color: webhookTestResult.includes('error') ? '#fca5a5' : '#34d399',
+                  border: `1px solid ${webhookTestResult.includes('error') ? '#dc2626' : '#059669'}`
+                }}>
+                  {webhookTestResult}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '20px' }}>
+                <button
+                  type="button"
+                  onClick={handleTestWebhook}
+                  disabled={isTestingWebhook || !webhookUrlInput}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '8px 14px',
+                    backgroundColor: '#1e293b',
+                    border: '1px solid #334155',
+                    borderRadius: '4px',
+                    color: '#38bdf8',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    cursor: (!webhookUrlInput || isTestingWebhook) ? 'not-allowed' : 'pointer',
+                    opacity: (!webhookUrlInput || isTestingWebhook) ? 0.6 : 1
+                  }}
+                >
+                  <Send style={{ width: '14px', height: '14px' }} />
+                  {isTestingWebhook ? 'Dispatching...' : 'Test Dispatch'}
+                </button>
+
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setIsWebhookModalOpen(false)}
+                    style={{ padding: '8px 16px', backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '4px', color: '#cbd5e1', fontSize: '13px', cursor: 'pointer' }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    style={{ padding: '8px 16px', backgroundColor: '#0284c7', border: 'none', borderRadius: '4px', color: '#ffffff', fontWeight: 600, fontSize: '13px', cursor: 'pointer' }}
+                  >
+                    Save Configuration
+                  </button>
+                </div>
               </div>
             </form>
           </div>

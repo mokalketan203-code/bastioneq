@@ -276,6 +276,21 @@ func (s *PostgresStore) Migrate(ctx context.Context) error {
 				CREATE INDEX IF NOT EXISTS idx_invitations_email ON invitations(LOWER(email));
 			`,
 		},
+		{
+			version: 5,
+			ddl: `
+				CREATE TABLE IF NOT EXISTS alert_webhooks (
+					id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+					organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE UNIQUE,
+					webhook_url TEXT NOT NULL,
+					secret_token TEXT,
+					enabled BOOLEAN NOT NULL DEFAULT true,
+					events_filter JSONB,
+					updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+				);
+				CREATE INDEX IF NOT EXISTS idx_alert_webhooks_org ON alert_webhooks(organization_id);
+			`,
+		},
 	}
 
 	for _, m := range migrations {
@@ -1513,4 +1528,67 @@ func mapPqError(err error, resourceHint string) error {
 		}
 	}
 	return err
+}
+
+func (s *PostgresStore) GetAlertWebhook(ctx context.Context, orgID string) (*models.AlertWebhookConfig, error) {
+	normOrgID := normalizeUUID(orgID)
+	query := `
+		SELECT id, organization_id, webhook_url, secret_token, enabled, events_filter, updated_at
+		FROM alert_webhooks
+		WHERE organization_id = $1
+	`
+	var cfg models.AlertWebhookConfig
+	var secretToken sql.NullString
+	var filterJSON []byte
+
+	err := s.db.QueryRowContext(ctx, query, normOrgID).Scan(
+		&cfg.ID, &cfg.OrganizationID, &cfg.WebhookURL, &secretToken, &cfg.Enabled, &filterJSON, &cfg.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, mapPqError(err, "alert webhook")
+	}
+	if secretToken.Valid {
+		cfg.SecretToken = secretToken.String
+	}
+	if len(filterJSON) > 0 {
+		_ = json.Unmarshal(filterJSON, &cfg.EventsFilter)
+	}
+	return &cfg, nil
+}
+
+func (s *PostgresStore) SaveAlertWebhook(ctx context.Context, cfg *models.AlertWebhookConfig) error {
+	if cfg == nil {
+		return ErrInvalidPayload
+	}
+	cfg.ID = normalizeUUID(cfg.ID)
+	cfg.OrganizationID = normalizeUUID(cfg.OrganizationID)
+	if cfg.UpdatedAt.IsZero() {
+		cfg.UpdatedAt = time.Now().UTC()
+	}
+
+	filterJSON, err := json.Marshal(cfg.EventsFilter)
+	if err != nil {
+		filterJSON = []byte("[]")
+	}
+
+	query := `
+		INSERT INTO alert_webhooks (id, organization_id, webhook_url, secret_token, enabled, events_filter, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (organization_id) DO UPDATE
+		SET webhook_url = EXCLUDED.webhook_url,
+		    secret_token = EXCLUDED.secret_token,
+		    enabled = EXCLUDED.enabled,
+		    events_filter = EXCLUDED.events_filter,
+		    updated_at = EXCLUDED.updated_at
+	`
+	_, err = s.db.ExecContext(ctx, query,
+		cfg.ID, cfg.OrganizationID, cfg.WebhookURL, cfg.SecretToken, cfg.Enabled, filterJSON, cfg.UpdatedAt,
+	)
+	if err != nil {
+		return mapPqError(err, "alert webhook")
+	}
+	return nil
 }
