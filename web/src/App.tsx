@@ -324,19 +324,81 @@ export function App() {
     }
   }
 
+  function normalizeSPIFFEURI(input: string, trustDomain: string, defaultSa: string): string {
+    let val = input.trim();
+    if (!val) {
+      return `spiffe://${trustDomain}/ns/prod/sa/${defaultSa}`;
+    }
+    if (val.startsWith('spiffe://')) {
+      val = val.substring(9);
+    }
+    val = val.replace(/^\.+/, '').replace(/^\/+/, '');
+
+    if (!val || val === '...') {
+      return `spiffe://${trustDomain}/ns/prod/sa/${defaultSa}`;
+    }
+
+    const segments = val.split('/').filter(Boolean);
+    if (segments.length === 0) {
+      return `spiffe://${trustDomain}/ns/prod/sa/${defaultSa}`;
+    }
+
+    if (segments.length === 1) {
+      const clean = segments[0].replace(/[^a-zA-Z0-9_\-\.]/g, '') || defaultSa;
+      return `spiffe://${trustDomain}/ns/prod/sa/${clean}`;
+    }
+
+    if (segments[0].includes('.')) {
+      segments[0] = trustDomain;
+      const rest = segments.slice(1);
+      if (rest.length === 1) {
+        return `spiffe://${trustDomain}/ns/prod/sa/${rest[0]}`;
+      }
+      return `spiffe://${segments.join('/')}`;
+    }
+
+    if (segments[0] === 'ns') {
+      return `spiffe://${trustDomain}/${segments.join('/')}`;
+    }
+
+    const lastSeg = segments[segments.length - 1].replace(/[^a-zA-Z0-9_\-\.]/g, '') || defaultSa;
+    return `spiffe://${trustDomain}/ns/prod/sa/${lastSeg}`;
+  }
+
   async function handleCreatePolicySubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!currentEnv) return;
+    if (!currentEnv) {
+      showToast('Environment Missing', 'Please select an environment first.', 'danger');
+      return;
+    }
     try {
-      const parsedPaths = rulePaths.split(',').map((p) => p.trim()).filter((p) => p.length > 0);
+      const parsedPaths = rulePaths
+        .split(',')
+        .map((p) => {
+          let clean = p.trim();
+          if (!clean) return '';
+          if (!clean.startsWith('/') && clean !== '*') {
+            clean = '/' + clean;
+          }
+          return clean;
+        })
+        .filter((p) => p.length > 0);
+
+      if (parsedPaths.length === 0) {
+        parsedPaths.push('/*');
+      }
+
+      const finalSource = normalizeSPIFFEURI(ruleSource, currentEnv.trust_domain, 'frontend');
+      const finalDest = normalizeSPIFFEURI(ruleDest, currentEnv.trust_domain, 'payment');
+
       const created = await api.createPolicy({
         environment_id: currentEnv.id,
-        name: policyName.trim(),
-        description: policyDesc.trim(),
+        name: policyName.trim() || 'payment-ingress-strict',
+        description: policyDesc.trim() || 'Zero-trust authorization policy',
         rules: [
           {
-            source_spiffe_id: ruleSource.trim(),
-            destination_spiffe_id: ruleDest.trim(),
+            source_spiffe_id: finalSource,
+            destination_spiffe_id: finalDest,
             protocol: ruleProtocol,
             methods: ['POST', 'GET'],
             paths: parsedPaths,
@@ -358,17 +420,38 @@ export function App() {
     e.preventDefault();
     if (!editingPolicy || !currentEnv) return;
     try {
-      const parsedPaths = editRulePaths.split(',').map((p) => p.trim()).filter((p) => p.length > 0);
+      const parsedPaths = editRulePaths
+        .split(',')
+        .map((p) => {
+          let clean = p.trim();
+          if (!clean) return '';
+          if (!clean.startsWith('/') && clean !== '*') {
+            clean = '/' + clean;
+          }
+          return clean;
+        })
+        .filter((p) => p.length > 0);
+
+      if (parsedPaths.length === 0) {
+        parsedPaths.push('/*');
+      }
+
+      const baseRule = editingPolicy.rules && editingPolicy.rules.length > 0 ? editingPolicy.rules[0] : null;
+      const sourceSpiffe = baseRule?.source_spiffe_id || `spiffe://${currentEnv.trust_domain}/ns/prod/sa/source`;
+      const destSpiffe = baseRule?.destination_spiffe_id || `spiffe://${currentEnv.trust_domain}/ns/prod/sa/dest`;
+      const proto = baseRule?.protocol || 'http';
+      const methods = baseRule?.methods && baseRule.methods.length > 0 ? baseRule.methods : ['POST', 'GET', 'PUT'];
+
       const updated = await api.updatePolicy(editingPolicy.id, {
-        name: editPolicyName.trim(),
-        description: editPolicyDesc.trim(),
-        change_summary: editChangeSummary.trim(),
+        name: editPolicyName.trim() || editingPolicy.name,
+        description: editPolicyDesc.trim() || editingPolicy.description,
+        change_summary: editChangeSummary.trim() || 'Policy rules update',
         rules: [
           {
-            source_spiffe_id: `spiffe://${currentEnv.trust_domain}/ns/prod/sa/source`,
-            destination_spiffe_id: `spiffe://${currentEnv.trust_domain}/ns/prod/sa/dest`,
-            protocol: 'http',
-            methods: ['POST', 'GET', 'PUT'],
+            source_spiffe_id: sourceSpiffe,
+            destination_spiffe_id: destSpiffe,
+            protocol: proto,
+            methods: methods,
             paths: parsedPaths,
             action: 'ALLOW',
           },
@@ -925,7 +1008,16 @@ export function App() {
                         setEditChangeSummary('Policy rule update');
                         setIsEditModalOpen(true);
                       }}
-                      onOpenCreateModal={() => setIsPolicyModalOpen(true)}
+                      onOpenCreateModal={() => {
+                        const td = currentEnv?.trust_domain || 'prod.cybercorp.internal';
+                        setPolicyName('payment-ingress-strict');
+                        setPolicyDesc('Zero-trust mTLS authorization for payment gateways');
+                        setRuleSource(`spiffe://${td}/ns/prod/sa/checkout`);
+                        setRuleDest(`spiffe://${td}/ns/prod/sa/payment`);
+                        setRuleProtocol('http');
+                        setRulePaths('/v1/charges, /v1/settlements');
+                        setIsPolicyModalOpen(true);
+                      }}
                       currentUserRole={currentUserRole}
                     />
                   )}
@@ -1000,6 +1092,23 @@ export function App() {
                 </button>
               </div>
 
+              {/* Active Trust Domain Banner */}
+              <div
+                className="flex items-center justify-between p-2.5 rounded-xl border text-xs"
+                style={{
+                  backgroundColor: theme === 'dark' ? 'rgba(139, 92, 246, 0.08)' : 'rgba(139, 92, 246, 0.06)',
+                  borderColor: theme === 'dark' ? 'rgba(139, 92, 246, 0.25)' : 'rgba(139, 92, 246, 0.2)',
+                }}
+              >
+                <div className="flex items-center gap-1.5 text-slate-300">
+                  <ShieldCheck className="w-4 h-4 text-violet-400" />
+                  <span className="text-[11px] font-medium" style={{ color: colors.secondaryText }}>Active Trust Domain:</span>
+                </div>
+                <span className="font-mono font-bold text-[11px] text-violet-400">
+                  {currentEnv?.trust_domain || 'prod.cybercorp.internal'}
+                </span>
+              </div>
+
               <form onSubmit={handleCreatePolicySubmit} className="space-y-3.5">
                 <div>
                   <label className="block text-xs font-mono text-slate-400 mb-1">Policy Name</label>
@@ -1009,7 +1118,7 @@ export function App() {
                     value={policyName}
                     onChange={(e) => setPolicyName(e.target.value)}
                     placeholder="payment-ingress-strict"
-                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono focus:outline-none focus:border-violet-500"
                     style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
                   />
                 </div>
@@ -1021,33 +1130,61 @@ export function App() {
                     value={policyDesc}
                     onChange={(e) => setPolicyDesc(e.target.value)}
                     placeholder="Zero-trust mTLS authorization for payment gateways"
-                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono focus:outline-none focus:border-violet-500"
                     style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-mono text-slate-400 mb-1">Source SPIFFE ID</label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-mono text-slate-400">Source SPIFFE ID</label>
+                    </div>
                     <input
                       type="text"
                       value={ruleSource}
                       onChange={(e) => setRuleSource(e.target.value)}
-                      placeholder="spiffe://.../sa/frontend"
-                      className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                      placeholder={`spiffe://${currentEnv?.trust_domain || 'prod.cybercorp.internal'}/ns/prod/sa/checkout`}
+                      className="w-full px-3 py-2 rounded-xl border text-xs font-mono focus:outline-none focus:border-violet-500"
                       style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
                     />
+                    <div className="flex flex-wrap gap-1 mt-1.5">
+                      {['checkout', 'frontend', 'gateway'].map((sa) => (
+                        <button
+                          key={sa}
+                          type="button"
+                          onClick={() => setRuleSource(`spiffe://${currentEnv?.trust_domain || 'prod.cybercorp.internal'}/ns/prod/sa/${sa}`)}
+                          className="text-[10px] px-2 py-0.5 rounded-md bg-slate-800/80 hover:bg-violet-600/30 text-slate-300 border border-slate-700/50 font-mono transition-colors"
+                        >
+                          +{sa}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   <div>
-                    <label className="block text-xs font-mono text-slate-400 mb-1">Destination SPIFFE ID</label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-mono text-slate-400">Destination SPIFFE ID</label>
+                    </div>
                     <input
                       type="text"
                       value={ruleDest}
                       onChange={(e) => setRuleDest(e.target.value)}
-                      placeholder="spiffe://.../sa/payment"
-                      className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                      placeholder={`spiffe://${currentEnv?.trust_domain || 'prod.cybercorp.internal'}/ns/prod/sa/payment`}
+                      className="w-full px-3 py-2 rounded-xl border text-xs font-mono focus:outline-none focus:border-violet-500"
                       style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
                     />
+                    <div className="flex flex-wrap gap-1 mt-1.5">
+                      {['payment', 'order-service', 'database'].map((sa) => (
+                        <button
+                          key={sa}
+                          type="button"
+                          onClick={() => setRuleDest(`spiffe://${currentEnv?.trust_domain || 'prod.cybercorp.internal'}/ns/prod/sa/${sa}`)}
+                          className="text-[10px] px-2 py-0.5 rounded-md bg-slate-800/80 hover:bg-violet-600/30 text-slate-300 border border-slate-700/50 font-mono transition-colors"
+                        >
+                          +{sa}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
 
@@ -1056,7 +1193,7 @@ export function App() {
                   <select
                     value={ruleProtocol}
                     onChange={(e) => setRuleProtocol(e.target.value as any)}
-                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono focus:outline-none focus:border-violet-500"
                     style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
                   >
                     <option value="http">HTTP / REST</option>
@@ -1066,13 +1203,13 @@ export function App() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-mono text-slate-400 mb-1">Allowed Paths</label>
+                  <label className="block text-xs font-mono text-slate-400 mb-1">Allowed Paths (comma-separated, starting with /)</label>
                   <input
                     type="text"
                     value={rulePaths}
                     onChange={(e) => setRulePaths(e.target.value)}
                     placeholder="/v1/charges, /v1/settlements"
-                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono"
+                    className="w-full px-3 py-2 rounded-xl border text-xs font-mono focus:outline-none focus:border-violet-500"
                     style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
                   />
                 </div>

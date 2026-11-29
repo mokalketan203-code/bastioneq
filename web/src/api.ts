@@ -32,7 +32,13 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(path, { ...options, headers });
   if (!res.ok) {
     const errorBody = await res.json().catch(() => ({ message: res.statusText }));
-    throw new Error(errorBody.message || `Request failed with status ${res.status}`);
+    let msg = errorBody.message || `Request failed with status ${res.status}`;
+    if (Array.isArray(errorBody.details) && errorBody.details.length > 0) {
+      msg = `${msg}: ${errorBody.details.join('; ')}`;
+    } else if (Array.isArray(errorBody.conflicts) && errorBody.conflicts.length > 0) {
+      msg = `${msg}: ${errorBody.conflicts.join('; ')}`;
+    }
+    throw new Error(msg);
   }
   return res.json();
 }
