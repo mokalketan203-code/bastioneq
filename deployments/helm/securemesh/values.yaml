@@ -1,12 +1,13 @@
 global:
-  environment: production
+  environment: staging
   imageRegistry: ""
 
 controlplane:
-  replicaCount: 2
+  replicaCount: 1
+  seedDefaults: "true"
   image:
-    repository: securemesh/controlplane
-    tag: v1.0.0
+    repository: securemesh-controlplane
+    tag: latest
     pullPolicy: IfNotPresent
   service:
     type: ClusterIP
@@ -16,8 +17,8 @@ controlplane:
       cpu: 1000m
       memory: 1024Mi
     requests:
-      cpu: 250m
-      memory: 256Mi
+      cpu: 100m
+      memory: 128Mi
   livenessProbe:
     path: /healthz
     initialDelaySeconds: 10
@@ -29,10 +30,10 @@ controlplane:
 
 dashboard:
   enabled: true
-  replicaCount: 2
+  replicaCount: 1
   image:
-    repository: securemesh/dashboard
-    tag: v1.0.0
+    repository: securemesh-dashboard
+    tag: latest
     pullPolicy: IfNotPresent
   service:
     type: ClusterIP
@@ -42,35 +43,54 @@ dashboard:
       cpu: 500m
       memory: 512Mi
     requests:
-      cpu: 100m
-      memory: 128Mi
+      cpu: 50m
+      memory: 64Mi
+
+agent:
+  enabled: false
+  image:
+    repository: securemesh-agent
+    tag: latest
+    pullPolicy: IfNotPresent
+  resources:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 50m
+      memory: 64Mi
 
 postgresql:
   enabled: true
+  sslMode: disable
   image:
     repository: postgres
     tag: 15-alpine
+    pullPolicy: IfNotPresent
   database: securemesh
   username: securemesh_admin
   persistence:
     enabled: true
-    size: 20Gi
+    size: 2Gi
   resources:
     limits:
-      cpu: 2000m
-      memory: 2048Mi
+      cpu: 1000m
+      memory: 1024Mi
     requests:
-      cpu: 500m
-      memory: 512Mi
+      cpu: 100m
+      memory: 256Mi
+
+secrets:
+  postgresPassword: "securemesh_password_2026"
+  jwtSecret: "securemesh_production_jwt_secret_key_change_in_real_prod_2026"
 
 ingress:
-  enabled: true
+  enabled: false
   className: nginx
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-prod
-    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
   hosts:
-    - host: mesh.cybercorp.internal
+    - host: securemesh.local
       paths:
         - path: /v1
           pathType: Prefix
@@ -78,7 +98,4 @@ ingress:
         - path: /
           pathType: Prefix
           service: dashboard
-  tls:
-    - secretName: securemesh-tls-cert
-      hosts:
-        - mesh.cybercorp.internal
+  tls: []

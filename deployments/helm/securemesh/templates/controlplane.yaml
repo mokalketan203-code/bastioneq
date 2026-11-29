@@ -22,6 +22,22 @@ spec:
         runAsUser: 10001
         runAsGroup: 10001
         fsGroup: 10001
+      {{- if .Values.postgresql.enabled }}
+      initContainers:
+        - name: wait-for-postgres
+          image: "{{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}"
+          imagePullPolicy: {{ .Values.postgresql.image.pullPolicy | default "IfNotPresent" }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              echo "Waiting for PostgreSQL to accept connections..."
+              until pg_isready -h {{ include "securemesh.fullname" . }}-postgresql -p 5432 -U {{ .Values.postgresql.username }}; do
+                echo "Waiting for PostgreSQL..."
+                sleep 1
+              done
+              echo "PostgreSQL is ready!"
+      {{- end }}
       containers:
         - name: controlplane
           image: "{{ .Values.controlplane.image.repository }}:{{ .Values.controlplane.image.tag }}"
@@ -44,6 +60,8 @@ spec:
               value: {{ .Values.postgresql.database | quote }}
             - name: SECUREMESH_DB_USER
               value: {{ .Values.postgresql.username | quote }}
+            - name: SECUREMESH_DB_SSLMODE
+              value: {{ .Values.postgresql.sslMode | default "disable" | quote }}
             - name: SECUREMESH_DB_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -54,6 +72,8 @@ spec:
                 secretKeyRef:
                   name: {{ include "securemesh.fullname" . }}-secret
                   key: jwt-secret
+            - name: SECUREMESH_SEED_DEFAULTS
+              value: {{ .Values.controlplane.seedDefaults | default "true" | quote }}
           livenessProbe:
             httpGet:
               path: {{ .Values.controlplane.livenessProbe.path }}
@@ -79,6 +99,22 @@ spec:
   type: {{ .Values.controlplane.service.type }}
   ports:
     - port: {{ .Values.controlplane.service.port }}
+      targetPort: http
+      name: http
+  selector:
+    app.kubernetes.io/name: {{ include "securemesh.name" . }}-controlplane
+    app.kubernetes.io/instance: {{ .Release.Name }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: controlplane
+  labels:
+    app.kubernetes.io/name: {{ include "securemesh.name" . }}-controlplane
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8080
       targetPort: http
       name: http
   selector:
