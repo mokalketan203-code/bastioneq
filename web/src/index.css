@@ -1,139 +1,121 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --sidebar-w: 220px;
+    --topbar-h: 56px;
+    --color-bg: #0F1117;
+    --color-surface: #161B27;
+    --color-surface2: #1E2436;
+    --color-border: #2A3045;
+    --color-text: #E2E8F0;
+    --color-muted: #6B7280;
+    --color-accent: #6366F1;
+    --color-accent-hover: #818CF8;
+    --color-success: #10B981;
+    --color-warning: #F59E0B;
+    --color-danger: #EF4444;
+    --color-info: #3B82F6;
+  }
+
   * {
     box-sizing: border-box;
+  }
+
+  html, body, #root {
+    height: 100%;
     margin: 0;
     padding: 0;
   }
+
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  code, pre, .mono {
+    font-family: 'JetBrains Mono', 'Fira Code', 'Courier New', monospace;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-border);
+    border-radius: 3px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-muted);
+  }
 }
 
-html.lenis, html.lenis body {
-  height: auto;
-}
+@layer components {
+  .btn {
+    @apply inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-colors duration-150 cursor-pointer border-0 outline-none;
+  }
+  .btn-primary {
+    @apply btn bg-indigo-600 text-white hover:bg-indigo-500 active:bg-indigo-700;
+  }
+  .btn-secondary {
+    @apply btn bg-transparent text-slate-300 border border-slate-600 hover:border-slate-400 hover:text-white;
+  }
+  .btn-danger {
+    @apply btn bg-red-600 text-white hover:bg-red-500;
+  }
+  .btn-ghost {
+    @apply btn bg-transparent text-slate-400 hover:text-white hover:bg-white/5;
+  }
 
-.lenis.lenis-smooth {
-  scroll-behavior: auto !important;
-}
+  .card {
+    @apply rounded-lg border border-slate-700 bg-[#161B27];
+  }
 
-.lenis.lenis-smooth [data-lenis-prevent] {
-  overscroll-behavior: contain;
-}
+  .input {
+    @apply w-full px-3 py-2 rounded-md border border-slate-600 bg-slate-800 text-slate-200
+           placeholder:text-slate-500 text-sm
+           focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500
+           transition-colors duration-150;
+  }
 
-.lenis.lenis-stopped {
-  overflow: hidden;
-}
+  .select {
+    @apply input appearance-none cursor-pointer;
+  }
 
-.lenis.lenis-scrolling iframe {
-  pointer-events: none;
-}
+  .label {
+    @apply block text-xs font-medium text-slate-400 mb-1;
+  }
 
-body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
-  transition: background-color 0.4s ease, color 0.4s ease;
-}
+  .badge {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium;
+  }
+  .badge-green  { @apply badge bg-emerald-500/15 text-emerald-400; }
+  .badge-yellow { @apply badge bg-amber-500/15 text-amber-400; }
+  .badge-red    { @apply badge bg-red-500/15 text-red-400; }
+  .badge-blue   { @apply badge bg-blue-500/15 text-blue-400; }
+  .badge-gray   { @apply badge bg-slate-500/15 text-slate-400; }
+  .badge-indigo { @apply badge bg-indigo-500/15 text-indigo-400; }
 
-.font-heading {
-  font-family: 'Manrope', 'Inter', sans-serif;
-  letter-spacing: -0.025em;
-}
+  .table-row-hover {
+    @apply hover:bg-white/[0.03] transition-colors duration-100;
+  }
 
-.font-mono-tech {
-  font-family: 'JetBrains Mono', 'Fira Code', monospace;
-}
-
-/* Glassmorphism Classes */
-.glass-panel {
-  backdrop-filter: blur(20px) saturate(190%);
-  -webkit-backdrop-filter: blur(20px) saturate(190%);
-}
-
-.glass-dropdown {
-  backdrop-filter: blur(28px) saturate(210%);
-  -webkit-backdrop-filter: blur(28px) saturate(210%);
-}
-
-/* Ambient Background Radial Grid */
-.cyber-grid-dark {
-  background-image: 
-    radial-gradient(circle at 50% 0%, rgba(139, 92, 246, 0.15) 0%, transparent 60%),
-    radial-gradient(circle at 100% 50%, rgba(56, 189, 248, 0.10) 0%, transparent 45%),
-    radial-gradient(circle at 0% 100%, rgba(6, 182, 212, 0.08) 0%, transparent 50%),
-    radial-gradient(rgba(139, 92, 246, 0.08) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 100% 100%, 28px 28px;
-}
-
-.cyber-grid-light {
-  background-image: 
-    radial-gradient(circle at 50% 0%, rgba(124, 58, 237, 0.08) 0%, transparent 60%),
-    radial-gradient(circle at 100% 50%, rgba(2, 132, 199, 0.06) 0%, transparent 45%),
-    radial-gradient(rgba(124, 58, 237, 0.06) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 28px 28px;
-}
-
-/* Custom minimal scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(139, 92, 246, 0.25);
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(139, 92, 246, 0.65);
-}
-
-/* Micro-interactions & Focus */
-button, a {
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-input:focus, select:focus, textarea:focus {
-  outline: 2px solid #8B5CF6;
-  outline-offset: 1px;
-}
-
-/* Animated Shimmer Text */
-@keyframes shimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
-}
-
-.animate-shimmer {
-  background: linear-gradient(90deg, #F8FAFC 0%, #C4B5FD 50%, #38BDF8 100%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: shimmer 4s infinite linear;
-}
-
-/* Radar Sweep Keyframe */
-@keyframes radar-sweep {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
-}
-
-.animate-radar-sweep {
-  animation: radar-sweep 4s linear infinite;
-  transform-origin: center center;
-}
-
-/* Pulse Beacon */
-@keyframes beacon-pulse {
-  0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
-  70% { transform: scale(1); box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
-  100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
-}
-
-.beacon-pulse {
-  animation: beacon-pulse 2s infinite cubic-bezier(0.4, 0, 0.6, 1);
+  .sidebar-link {
+    @apply flex items-center gap-3 px-3 py-2 rounded-md text-sm text-slate-400
+           hover:text-white hover:bg-white/5 transition-colors duration-150 cursor-pointer;
+  }
+  .sidebar-link.active {
+    @apply text-white bg-indigo-600/20 font-medium;
+  }
 }
