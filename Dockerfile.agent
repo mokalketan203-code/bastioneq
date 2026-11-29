@@ -1,5 +1,5 @@
 # Build Stage
-FROM golang:1.24-alpine AS builder
+FROM golang:1.27-alpine AS builder
 
 WORKDIR /src
 
@@ -20,7 +20,9 @@ FROM alpine:3.19
 
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -g 10001 -S securemesh \
-    && adduser -u 10001 -S -G securemesh securemesh
+    && adduser -u 10001 -S -G securemesh securemesh \
+    && mkdir -p /etc/envoy \
+    && chown -R 10001:10001 /etc/envoy
 
 USER 10001:10001
 WORKDIR /home/securemesh

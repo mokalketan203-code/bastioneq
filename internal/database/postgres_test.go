@@ -351,8 +351,8 @@ func TestPostgres_LiveIntegrationSuite(t *testing.T) {
 
 	// 11. User and Organization Membership Lifecycle in Postgres
 	testUser := &models.User{
-		ID:              "usr-pg-test-1",
-		Email:           "pg-user@example.com",
+		ID:              "usr-pg-test-" + uniqueSuffix,
+		Email:           "pg-user-" + uniqueSuffix + "@example.com",
 		PasswordHash:    "dummy-salt:dummy-hash",
 		FullName:        "Postgres Test User",
 		IsPlatformAdmin: false,
@@ -372,13 +372,13 @@ func TestPostgres_LiveIntegrationSuite(t *testing.T) {
 		t.Fatalf("Failed to get user by ID: %v", err)
 	}
 
-	fetchedByEmail, err := reconnectedStore.GetUserByEmail(ctx, "PG-USER@EXAMPLE.COM") // test case insensitivity
+	fetchedByEmail, err := reconnectedStore.GetUserByEmail(ctx, strings.ToUpper(testUser.Email)) // test case insensitivity
 	if err != nil || fetchedByEmail.ID != testUser.ID {
 		t.Fatalf("Failed to get user by email case-insensitively: %v", err)
 	}
 
 	membership := &models.OrganizationMembership{
-		ID:             "mem-pg-test-1",
+		ID:             "mem-pg-test-" + uniqueSuffix,
 		OrganizationID: orgA.ID,
 		UserID:         testUser.ID,
 		RoleID:         models.RoleOrgAdmin,

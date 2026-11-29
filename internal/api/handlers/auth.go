@@ -318,7 +318,10 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 			Action:         "USER_LOGIN",
 			ResourceType:   "user",
 			ResourceID:     user.ID,
-			PayloadHash:    hashPayload(fmt.Sprintf("user %s logged in", user.Email)),
+			Payload: map[string]interface{}{
+				"email": user.Email,
+				"role":  userRole,
+			},
 		})
 	}
 

@@ -326,6 +326,176 @@ func (s *PostgresStore) Migrate(ctx context.Context) error {
 	return nil
 }
 
+// SeedDefaults populates baseline organization, environment, workloads, policy, telemetry,
+// and default administrator credentials in non-production environments when the store is empty.
+func (s *PostgresStore) SeedDefaults(ctx context.Context) error {
+	var orgCount int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM organizations").Scan(&orgCount); err != nil {
+		return fmt.Errorf("failed to inspect organizations count during seed: %w", err)
+	}
+	if orgCount > 0 {
+		return nil
+	}
+
+	now := time.Now().UTC()
+
+	org := &models.Organization{
+		ID:        "org-acme-1",
+		Name:      "Acme Payments Corp",
+		Slug:      "acme-payments",
+		Plan:      "business",
+		Status:    "active",
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := s.CreateOrganization(ctx, org); err != nil && !errors.Is(err, ErrAlreadyExists) {
+		return fmt.Errorf("seed organization: %w", err)
+	}
+
+	env := &models.Environment{
+		ID:             "env-prod-1",
+		OrganizationID: org.ID,
+		Name:           "production-aws",
+		TrustDomain:    "prod.acme.securemesh",
+		Description:    "Primary production hybrid cloud environment",
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	if err := s.CreateEnvironment(ctx, env); err != nil && !errors.Is(err, ErrAlreadyExists) {
+		return fmt.Errorf("seed environment: %w", err)
+	}
+
+	w1 := &models.Workload{
+		ID:                  "wld-orders-1",
+		OrganizationID:      org.ID,
+		EnvironmentID:       env.ID,
+		Name:                "order-service",
+		SPIFFEID:            "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
+		Status:              "active",
+		ActiveConfigVersion: "v1.0",
+		CreatedAt:           now,
+		UpdatedAt:           now,
+	}
+	w2 := &models.Workload{
+		ID:                  "wld-payments-1",
+		OrganizationID:      org.ID,
+		EnvironmentID:       env.ID,
+		Name:                "payment-service",
+		SPIFFEID:            "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+		Status:              "active",
+		ActiveConfigVersion: "v1.0",
+		CreatedAt:           now,
+		UpdatedAt:           now,
+	}
+	if err := s.CreateWorkload(ctx, w1); err != nil && !errors.Is(err, ErrAlreadyExists) {
+		return fmt.Errorf("seed workload w1: %w", err)
+	}
+	if err := s.CreateWorkload(ctx, w2); err != nil && !errors.Is(err, ErrAlreadyExists) {
+		return fmt.Errorf("seed workload w2: %w", err)
+	}
+
+	pol := &models.Policy{
+		ID:             "pol-orders-to-payments-1",
+		OrganizationID: org.ID,
+		EnvironmentID:  env.ID,
+		Name:           "orders-to-payments",
+		Description:    "Authorizes order-service to invoke payment-service charges and refunds via mTLS",
+		Status:         "deployed",
+		CurrentVersion: 1,
+		Rules: []models.PolicyRule{
+			{
+				SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
+				DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+				Protocol:            "http",
+				Methods:             []string{"POST", "GET"},
+				Paths:               []string{"/v1/charges", "/v1/refunds"},
+				Action:              "ALLOW",
+			},
+		},
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := s.CreatePolicy(ctx, pol); err != nil && !errors.Is(err, ErrAlreadyExists) {
+		return fmt.Errorf("seed policy: %w", err)
+	}
+
+	secEv := &models.SecurityEvent{
+		ID:                  "sec-ev-1",
+		Timestamp:           now,
+		OrganizationID:      org.ID,
+		EnvironmentID:       env.ID,
+		SourceIdentity:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
+		DestinationIdentity: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+		Protocol:            "http",
+		Method:              "POST",
+		Path:                "/v1/charges",
+		Decision:            "PERMITTED",
+		Severity:            "INFO",
+		PolicyID:            pol.ID,
+		PolicyVersion:       1,
+	}
+	if err := s.RecordSecurityEvent(ctx, secEv); err != nil && !errors.Is(err, ErrAlreadyExists) {
+		return fmt.Errorf("seed security event: %w", err)
+	}
+
+	initPayload := map[string]interface{}{
+		"policy": pol.Name,
+		"status": "deployed",
+	}
+	pb, _ := json.Marshal(initPayload)
+	pHash := sha256.Sum256(pb)
+	audEv := &models.AuditEvent{
+		ID:             "aud-ev-1",
+		OrganizationID: org.ID,
+		Timestamp:      now,
+		ActorID:        "system-bootstrap",
+		ActorRole:      "platform_admin",
+		Action:         "POLICY_DEPLOY",
+		ResourceType:   "policy",
+		ResourceID:     pol.ID,
+		PayloadHash:    hex.EncodeToString(pHash[:]),
+		Payload:        initPayload,
+	}
+	if err := s.RecordAuditEvent(ctx, audEv); err != nil && !errors.Is(err, ErrAlreadyExists) {
+		return fmt.Errorf("seed audit event: %w", err)
+	}
+
+	// Default Demo Admin User (admin@acme.com / admin123)
+	demoUser := &models.User{
+		ID:              "usr-admin-1",
+		Email:           "admin@acme.com",
+		PasswordHash:    "0102030405060708090a0b0c0d0e0f10:28fe5144c5e57d8d7ecc4134c94f9f56e407a13c66100ce6a4188cf2ced97db2",
+		FullName:        "Acme Administrator",
+		IsPlatformAdmin: true,
+		Status:          "active",
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	if err := s.CreateUser(ctx, demoUser); err != nil {
+		if errors.Is(err, ErrAlreadyExists) {
+			if existing, gErr := s.GetUserByEmail(ctx, demoUser.Email); gErr == nil {
+				demoUser = existing
+			}
+		} else {
+			return fmt.Errorf("seed admin user: %w", err)
+		}
+	}
+
+	membership := &models.OrganizationMembership{
+		ID:             "mem-admin-1",
+		OrganizationID: org.ID,
+		UserID:         demoUser.ID,
+		RoleID:         models.RoleOrgAdmin,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	if err := s.CreateOrganizationMembership(ctx, membership); err != nil && !errors.Is(err, ErrAlreadyExists) {
+		return fmt.Errorf("seed admin membership: %w", err)
+	}
+
+	return nil
+}
+
 // -------------------------------------------------------------------------------------------------
 // Users & Organization Memberships
 // -------------------------------------------------------------------------------------------------
@@ -1319,8 +1489,10 @@ func (s *PostgresStore) RecordAuditEvent(ctx context.Context, event *models.Audi
 
 	payloadJSON, err := json.Marshal(event.Payload)
 	if err != nil {
-		payloadJSON = []byte("{}")
+		payloadJSON = []byte("null")
 	}
+	h := sha256.Sum256(payloadJSON)
+	event.PayloadHash = hex.EncodeToString(h[:])
 
 	query := `
 		INSERT INTO audit_events (id, organization_id, timestamp, actor_id, actor_role, action, resource_type, resource_id, ip_address, payload, payload_hash)
@@ -1382,8 +1554,11 @@ func (s *PostgresStore) RecordSecurityEvent(ctx context.Context, event *models.S
 	}
 	event.ID = normalizeUUID(event.ID)
 	event.OrganizationID = normalizeUUID(event.OrganizationID)
+	var envID *string
 	if event.EnvironmentID != "" {
-		event.EnvironmentID = normalizeUUID(event.EnvironmentID)
+		eID := normalizeUUID(event.EnvironmentID)
+		event.EnvironmentID = eID
+		envID = &eID
 	}
 	if event.Timestamp.IsZero() {
 		event.Timestamp = time.Now().UTC()
@@ -1400,7 +1575,7 @@ func (s *PostgresStore) RecordSecurityEvent(ctx context.Context, event *models.S
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 	`
 	_, err := s.db.ExecContext(ctx, query,
-		event.ID, event.Timestamp, event.OrganizationID, event.EnvironmentID,
+		event.ID, event.Timestamp, event.OrganizationID, envID,
 		event.SourceIdentity, event.DestinationIdentity, event.Protocol, event.Method, event.Path,
 		event.Decision, event.Severity, policyID, event.PolicyVersion,
 	)

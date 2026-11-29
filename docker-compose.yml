@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   postgres:
     image: postgres:15-alpine
@@ -32,7 +30,8 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      SECUREMESH_ENV: ${SECUREMESH_ENV:-development}
+      SECUREMESH_ENV: development
+      SECUREMESH_SEED_DEFAULTS: "true"
       SECUREMESH_SERVER_PORT: 8080
       SECUREMESH_SERVER_HOST: 0.0.0.0
       SECUREMESH_DB_BACKEND: postgres
@@ -68,7 +67,7 @@ services:
     ports:
       - "${SECUREMESH_DASHBOARD_PORT:-3000}:80"
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:80/"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:80/"]
       interval: 15s
       timeout: 3s
       retries: 3
@@ -86,10 +85,10 @@ services:
         condition: service_healthy
     environment:
       SECUREMESH_CP_URL: http://controlplane:8080
-      SECUREMESH_WORKLOAD_ID: wl-demo-default
-      SECUREMESH_ORG_ID: org-demo
-      SECUREMESH_ENV_ID: env-prod
-      SECUREMESH_SPIFFE_ID: spiffe://securemesh.internal/ns/production/sa/demo
+      SECUREMESH_WORKLOAD_ID: wld-orders-1
+      SECUREMESH_ORG_ID: org-acme-1
+      SECUREMESH_ENV_ID: env-prod-1
+      SECUREMESH_SPIFFE_ID: spiffe://prod.acme.securemesh/ns/prod/sa/order-service
       SECUREMESH_BEARER_TOKEN: ${SECUREMESH_AGENT_TOKEN:-mock-demo-token}
       SECUREMESH_HEARTBEAT_INTERVAL: 15s
       SECUREMESH_LOG_LEVEL: info

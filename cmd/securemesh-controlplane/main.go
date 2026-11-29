@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -43,6 +44,15 @@ func main() {
 			os.Exit(1)
 		}
 		migrateCancel()
+		if cfg.Environment != "production" || strings.EqualFold(os.Getenv("SECUREMESH_SEED_DEFAULTS"), "true") {
+			seedCtx, seedCancel := context.WithTimeout(context.Background(), 15*time.Second)
+			if err := pgStore.SeedDefaults(seedCtx); err != nil {
+				logger.Warn("PostgreSQL default bootstrap seeding failed", "error", err.Error())
+			} else {
+				logger.Info("PostgreSQL default bootstrap state ready")
+			}
+			seedCancel()
+		}
 		store = pgStore
 		logger.Info("PostgreSQL store initialized and migrations applied successfully")
 	} else {
