@@ -82,9 +82,9 @@ export default function SettingsPage({ orgName, userEmail, fullName, role, plan 
   };
 
   return (
-    <div className="flex h-full overflow-hidden">
-      {/* Left nav */}
-      <aside className="w-48 flex-shrink-0 border-r border-slate-700/60 py-4 overflow-y-auto">
+    <div className="flex flex-col md:flex-row h-full overflow-hidden">
+      {/* Sub-nav: horizontal bar on mobile, left sidebar on desktop */}
+      <div className="flex md:flex-col overflow-x-auto md:overflow-y-auto flex-shrink-0 border-b md:border-b-0 md:border-r border-slate-700/60 p-2 md:py-4 md:w-48 gap-1">
         {SECTION_NAV.map(s => {
           const Icon = s.icon;
           const active = activeSection === s.id;
@@ -92,22 +92,22 @@ export default function SettingsPage({ orgName, userEmail, fullName, role, plan 
             <button
               key={s.id}
               onClick={() => setActiveSection(s.id)}
-              className={`w-full flex items-center gap-2.5 px-4 py-2.5 text-sm transition-colors text-left
+              className={`flex items-center gap-2 px-3 py-2 md:px-4 md:py-2.5 text-xs md:text-sm rounded-md transition-colors whitespace-nowrap text-left
                 ${active
-                  ? 'text-white bg-indigo-600/15 border-r-2 border-indigo-500 font-medium'
+                  ? 'text-white bg-indigo-600/20 md:border-r-2 md:border-indigo-500 font-medium'
                   : 'text-slate-400 hover:text-white hover:bg-white/5'
                 }`}
             >
               <Icon size={15} className="flex-shrink-0" />
-              {s.label}
+              <span>{s.label}</span>
             </button>
           );
         })}
-      </aside>
+      </div>
 
       {/* Content — scrollable */}
-      <div className="flex-1 overflow-y-auto">
-        <div className="max-w-2xl p-6 space-y-8">
+      <div className="flex-1 overflow-y-auto w-full min-w-0">
+        <div className="max-w-2xl p-4 md:p-6 space-y-6 md:space-y-8">
 
           {/* ── PROFILE ─────────────────────────────────────────────── */}
           {activeSection === 'profile' && (
@@ -320,7 +320,7 @@ export default function SettingsPage({ orgName, userEmail, fullName, role, plan 
               {isBillingAdmin && (
                 <div>
                   <p className="text-xs font-medium text-slate-500 uppercase tracking-wide mb-3">Available Plans</p>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {(['starter', 'business', 'enterprise'] as const).map(p => {
                       const info = PLAN_DETAILS[p];
                       const isCurrent = p === plan;

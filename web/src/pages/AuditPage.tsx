@@ -84,10 +84,10 @@ export default function AuditPage({ role, onToast }: AuditPageProps) {
   const actionTypes = Array.from(new Set(events.map(e => e.action))).sort();
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full min-w-0">
       {/* Verify banner */}
       {verifyResult && (
-        <div className={`mx-6 mt-6 flex items-center gap-3 p-3 rounded-lg border text-sm ${
+        <div className={`mx-4 md:mx-6 mt-4 md:mt-6 flex items-center gap-3 p-3 rounded-lg border text-sm ${
           verifyResult.tampered > 0
             ? 'bg-red-500/10 border-red-500/30 text-red-400'
             : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
@@ -99,39 +99,40 @@ export default function AuditPage({ role, onToast }: AuditPageProps) {
           <span className="text-xs opacity-70">
             {verifyResult.verified}/{verifyResult.total} verified · {verifyResult.tampered} tampered
           </span>
-          <button onClick={() => setVerifyResult(null)} className="ml-auto opacity-60 hover:opacity-100">
+          <button onClick={() => setVerifyResult(null)} className="ml-auto opacity-60 hover:opacity-100" aria-label="Close verify alert">
             <XCircle size={14} />
           </button>
         </div>
       )}
 
       {/* Toolbar */}
-      <div className="flex items-center gap-3 px-6 py-4">
-        <select className="select w-48 text-xs" value={filterAction} onChange={e => setFilterAction(e.target.value)}>
+      <div className="flex flex-wrap items-center gap-2 md:gap-3 px-4 md:px-6 py-3 md:py-4">
+        <select className="select w-40 sm:w-48 text-xs py-1.5" value={filterAction} onChange={e => setFilterAction(e.target.value)}>
           <option value="">All Actions</option>
           {actionTypes.map(a => <option key={a} value={a}>{a}</option>)}
         </select>
-        <span className="text-xs text-slate-600 flex-1">{events.length} records</span>
+        <span className="text-xs text-slate-500 flex-1 whitespace-nowrap">{events.length} records</span>
 
         <button onClick={handleVerify} disabled={verifying} className="btn-secondary text-xs">
           {verifying ? <Loader2 size={12} className="animate-spin" /> : <ShieldCheck size={12} />}
-          Verify Integrity
+          <span className="hidden sm:inline">Verify Integrity</span>
+          <span className="sm:hidden">Verify</span>
         </button>
 
         {canExport && (
-          <>
-            <button onClick={handleExportCSV} className="btn-secondary text-xs">
+          <div className="flex items-center gap-1.5">
+            <button onClick={handleExportCSV} className="btn-secondary text-xs py-1.5">
               <Download size={12} /> CSV
             </button>
-            <button onClick={handleExportJSON} className="btn-secondary text-xs">
+            <button onClick={handleExportJSON} className="btn-secondary text-xs py-1.5">
               <Download size={12} /> JSON
             </button>
-          </>
+          </div>
         )}
       </div>
 
       {/* Table */}
-      <div className="flex-1 overflow-auto px-6 pb-6">
+      <div className="flex-1 overflow-auto px-4 md:px-6 pb-4 md:pb-6">
         <div className="card overflow-hidden">
           {loading ? (
             <div className="flex items-center justify-center h-48 text-slate-500">
@@ -143,21 +144,22 @@ export default function AuditPage({ role, onToast }: AuditPageProps) {
               <p className="text-sm">No audit events yet.</p>
             </div>
           ) : (
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="border-b border-slate-700/60">
-                  <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide whitespace-nowrap">Time</th>
-                  <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Actor</th>
-                  <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Role</th>
-                  <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Action</th>
-                  <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Resource</th>
-                  <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Hash</th>
-                  <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Verified</th>
-                </tr>
-              </thead>
-              <tbody>
-                {events.map(evt => (
-                  <tr key={evt.id} className="table-row-hover border-b border-slate-700/20">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs min-w-[700px]">
+                <thead>
+                  <tr className="border-b border-slate-700/60">
+                    <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide whitespace-nowrap">Time</th>
+                    <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Actor</th>
+                    <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Role</th>
+                    <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Action</th>
+                    <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Resource</th>
+                    <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Hash</th>
+                    <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Verified</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {events.map(evt => (
+                    <tr key={evt.id} className="table-row-hover border-b border-slate-700/20">
                     <td className="px-4 py-2.5 font-mono text-slate-500 whitespace-nowrap">{fmt(evt.timestamp)}</td>
                     <td className="px-4 py-2.5 text-slate-400 font-mono truncate max-w-[100px]" title={evt.actor_id}>
                       {evt.actor_id.slice(0, 8)}…
@@ -186,6 +188,7 @@ export default function AuditPage({ role, onToast }: AuditPageProps) {
                 ))}
               </tbody>
             </table>
+          </div>
           )}
         </div>
       </div>

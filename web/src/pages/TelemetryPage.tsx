@@ -63,24 +63,27 @@ export default function TelemetryPage({ envId, onToast }: TelemetryPageProps) {
   ] : [];
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full min-w-0">
       {/* Stats row */}
       {stats && (
-        <div className="grid grid-cols-4 gap-4 p-6 pb-0">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-4 md:p-6 pb-0">
           {statCards.map(s => (
-            <div key={s.label} className="card p-4">
-              <p className="text-xs text-slate-500 mb-1">{s.label}</p>
-              <p className={`text-2xl font-bold font-mono ${s.color}`}>{s.value.toLocaleString()}</p>
+            <div key={s.label} className="card p-3 md:p-4">
+              <p className="text-[11px] md:text-xs text-slate-500 mb-1">{s.label}</p>
+              <p className={`text-xl md:text-2xl font-bold font-mono ${s.color}`}>{s.value.toLocaleString()}</p>
             </div>
           ))}
         </div>
       )}
 
       {/* Toolbar */}
-      <div className="flex items-center gap-3 px-6 py-4">
-        <Filter size={14} className="text-slate-500" />
+      <div className="flex flex-wrap items-center gap-2 md:gap-3 px-4 md:px-6 py-3 md:py-4">
+        <div className="flex items-center gap-1.5 text-slate-500 text-xs">
+          <Filter size={14} />
+          <span className="hidden sm:inline">Filters:</span>
+        </div>
         <select
-          className="select w-44 text-xs"
+          className="select w-36 sm:w-44 text-xs py-1.5"
           value={filterDecision}
           onChange={e => setFilterDecision(e.target.value)}
         >
@@ -91,7 +94,7 @@ export default function TelemetryPage({ envId, onToast }: TelemetryPageProps) {
           <option value="RATE_LIMITED">Rate Limited</option>
         </select>
         <select
-          className="select w-36 text-xs"
+          className="select w-32 sm:w-36 text-xs py-1.5"
           value={filterSeverity}
           onChange={e => setFilterSeverity(e.target.value)}
         >
@@ -100,11 +103,11 @@ export default function TelemetryPage({ envId, onToast }: TelemetryPageProps) {
           <option value="WARNING">Warning</option>
           <option value="CRITICAL">Critical</option>
         </select>
-        <span className="text-xs text-slate-600 ml-auto">{events.length} events</span>
+        <span className="text-xs text-slate-600 ml-auto whitespace-nowrap">{events.length} events</span>
       </div>
 
       {/* Table */}
-      <div className="flex-1 overflow-auto px-6 pb-6">
+      <div className="flex-1 overflow-auto px-4 md:px-6 pb-4 md:pb-6">
         <div className="card overflow-hidden">
           {loading ? (
             <div className="flex items-center justify-center h-48 text-slate-500">
@@ -116,42 +119,44 @@ export default function TelemetryPage({ envId, onToast }: TelemetryPageProps) {
               <p className="text-sm">No security events yet.</p>
             </div>
           ) : (
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="border-b border-slate-700/60">
-                  <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide whitespace-nowrap">Time</th>
-                  <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Decision</th>
-                  <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Severity</th>
-                  <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Protocol</th>
-                  <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Source</th>
-                  <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Destination</th>
-                  <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Path</th>
-                </tr>
-              </thead>
-              <tbody>
-                {events.map(evt => {
-                  const decision = DECISION_BADGE[evt.decision] ?? { label: evt.decision, cls: 'badge-gray', icon: AlertCircle };
-                  const DecIcon = decision.icon;
-                  return (
-                    <tr key={evt.id} className="table-row-hover border-b border-slate-700/20">
-                      <td className="px-4 py-2.5 font-mono text-slate-500 whitespace-nowrap">{fmt(evt.timestamp)}</td>
-                      <td className="px-4 py-2.5">
-                        <span className={decision.cls}>
-                          <DecIcon size={10} /> {decision.label}
-                        </span>
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <span className={SEVERITY_BADGE[evt.severity] || 'badge-gray'}>{evt.severity}</span>
-                      </td>
-                      <td className="px-4 py-2.5 font-mono text-slate-400">{evt.protocol}</td>
-                      <td className="px-4 py-2.5 font-mono text-slate-400 max-w-[180px] truncate" title={evt.source_identity}>{evt.source_identity}</td>
-                      <td className="px-4 py-2.5 font-mono text-slate-400 max-w-[180px] truncate" title={evt.destination_identity}>{evt.destination_identity}</td>
-                      <td className="px-4 py-2.5 font-mono text-slate-500">{evt.path || '—'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs min-w-[700px]">
+                <thead>
+                  <tr className="border-b border-slate-700/60">
+                    <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide whitespace-nowrap">Time</th>
+                    <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Decision</th>
+                    <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Severity</th>
+                    <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Protocol</th>
+                    <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Source</th>
+                    <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Destination</th>
+                    <th className="text-left px-4 py-3 text-slate-500 font-medium uppercase tracking-wide">Path</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {events.map(evt => {
+                    const decision = DECISION_BADGE[evt.decision] ?? { label: evt.decision, cls: 'badge-gray', icon: AlertCircle };
+                    const DecIcon = decision.icon;
+                    return (
+                      <tr key={evt.id} className="table-row-hover border-b border-slate-700/20">
+                        <td className="px-4 py-2.5 font-mono text-slate-500 whitespace-nowrap">{fmt(evt.timestamp)}</td>
+                        <td className="px-4 py-2.5">
+                          <span className={decision.cls}>
+                            <DecIcon size={10} /> {decision.label}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <span className={SEVERITY_BADGE[evt.severity] || 'badge-gray'}>{evt.severity}</span>
+                        </td>
+                        <td className="px-4 py-2.5 font-mono text-slate-400">{evt.protocol}</td>
+                        <td className="px-4 py-2.5 font-mono text-slate-400 max-w-[180px] truncate" title={evt.source_identity}>{evt.source_identity}</td>
+                        <td className="px-4 py-2.5 font-mono text-slate-400 max-w-[180px] truncate" title={evt.destination_identity}>{evt.destination_identity}</td>
+                        <td className="px-4 py-2.5 font-mono text-slate-500">{evt.path || '—'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       </div>

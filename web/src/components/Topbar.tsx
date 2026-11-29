@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RefreshCw, ChevronDown, Check } from 'lucide-react';
+import { RefreshCw, ChevronDown, Check, Menu } from 'lucide-react';
 import { Page } from './Sidebar';
 
 interface TopbarProps {
@@ -11,6 +11,7 @@ interface TopbarProps {
   onRefresh: () => void;
   refreshing: boolean;
   toast?: { id: number; message: string; type: 'success' | 'error' | 'info' } | null;
+  onToggleMobileNav?: () => void;
 }
 
 const PAGE_LABELS: Record<Page, string> = {
@@ -31,7 +32,17 @@ const ROLE_LABELS: Record<string, string> = {
   platform_admin:   'Platform Admin',
 };
 
-export default function Topbar({ page, role, allRoles, envName, onRoleSwitch, onRefresh, refreshing, toast }: TopbarProps) {
+export default function Topbar({
+  page,
+  role,
+  allRoles,
+  envName,
+  onRoleSwitch,
+  onRefresh,
+  refreshing,
+  toast,
+  onToggleMobileNav,
+}: TopbarProps) {
   const [roleOpen, setRoleOpen] = useState(false);
   const [switching, setSwitching] = useState(false);
 
@@ -43,33 +54,40 @@ export default function Topbar({ page, role, allRoles, envName, onRoleSwitch, on
   };
 
   return (
-    <header
-      style={{ height: 'var(--topbar-h)', left: 'var(--sidebar-w)' }}
-      className="fixed top-0 right-0 flex items-center justify-between px-5 border-b border-slate-700/60 bg-[#0F1117]/95 backdrop-blur-sm z-20"
-    >
-      {/* Left: breadcrumb */}
-      <div className="flex items-center gap-2 text-sm">
-        <span className="text-slate-500 font-medium">SecureMesh</span>
-        <span className="text-slate-700">/</span>
-        <span className="text-slate-200 font-medium">{PAGE_LABELS[page]}</span>
+    <header className="fixed top-0 right-0 left-0 md:left-[220px] h-[56px] flex items-center justify-between px-3 md:px-5 border-b border-slate-700/60 bg-[#0F1117]/95 backdrop-blur-sm z-20">
+      {/* Left: Mobile Menu Toggle + Breadcrumb */}
+      <div className="flex items-center gap-2 text-sm min-w-0">
+        <button
+          onClick={onToggleMobileNav}
+          className="md:hidden p-1.5 -ml-1 text-slate-300 hover:text-white rounded-md hover:bg-slate-800 transition-colors"
+          aria-label="Open menu"
+        >
+          <Menu size={18} />
+        </button>
+
+        <span className="hidden sm:inline text-slate-500 font-medium">SecureMesh</span>
+        <span className="hidden sm:inline text-slate-700">/</span>
+        <span className="text-slate-200 font-semibold truncate text-xs sm:text-sm">{PAGE_LABELS[page]}</span>
         {envName && (
           <>
-            <span className="text-slate-700">/</span>
-            <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-mono">{envName}</span>
+            <span className="hidden sm:inline text-slate-700">/</span>
+            <span className="hidden sm:inline text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-mono truncate max-w-[120px]">
+              {envName}
+            </span>
           </>
         )}
       </div>
 
-      {/* Right: role switcher + refresh + toast */}
-      <div className="flex items-center gap-3">
-        {/* Toast notification */}
+      {/* Right: toast + refresh + role switcher */}
+      <div className="flex items-center gap-2 md:gap-3 flex-shrink-0">
+        {/* Toast notification (desktop/tablet only or small pill) */}
         {toast && (
-          <div className={`text-xs px-3 py-1.5 rounded-md border animate-pulse ${
+          <div className={`hidden lg:block text-xs px-2.5 py-1 rounded-md border animate-pulse max-w-[200px] truncate ${
             toast.type === 'error' ? 'bg-red-500/10 border-red-500/30 text-red-400' :
             toast.type === 'success' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' :
             'bg-blue-500/10 border-blue-500/30 text-blue-400'
           }`}>
-            {toast.message.length > 60 ? toast.message.slice(0, 60) + '…' : toast.message}
+            {toast.message}
           </div>
         )}
 
@@ -79,8 +97,9 @@ export default function Topbar({ page, role, allRoles, envName, onRoleSwitch, on
           disabled={refreshing}
           className="btn-ghost p-1.5 rounded-md"
           title="Refresh data"
+          aria-label="Refresh data"
         >
-          <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
+          <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
         </button>
 
         {/* Role switcher */}
@@ -88,11 +107,11 @@ export default function Topbar({ page, role, allRoles, envName, onRoleSwitch, on
           <button
             onClick={() => setRoleOpen(o => !o)}
             disabled={switching}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-slate-800 border border-slate-600 text-sm text-slate-200 hover:border-indigo-500 transition-colors"
+            className="flex items-center gap-1.5 md:gap-2 px-2 md:px-3 py-1.5 rounded-md bg-slate-800 border border-slate-600 text-xs md:text-sm text-slate-200 hover:border-indigo-500 transition-colors"
           >
             <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 flex-shrink-0" />
-            <span>{ROLE_LABELS[role] || role}</span>
-            <ChevronDown size={13} className={`text-slate-500 transition-transform ${roleOpen ? 'rotate-180' : ''}`} />
+            <span className="max-w-[85px] sm:max-w-none truncate">{ROLE_LABELS[role] || role}</span>
+            <ChevronDown size={12} className={`text-slate-500 transition-transform ${roleOpen ? 'rotate-180' : ''}`} />
           </button>
 
           {roleOpen && (
@@ -103,11 +122,11 @@ export default function Topbar({ page, role, allRoles, envName, onRoleSwitch, on
                   <button
                     key={r}
                     onClick={() => handleSwitch(r)}
-                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-300 hover:bg-white/5 hover:text-white transition-colors"
+                    className="w-full flex items-center gap-2 px-3 py-2 text-xs md:text-sm text-slate-300 hover:bg-white/5 hover:text-white transition-colors"
                   >
                     {r === role && <Check size={13} className="text-indigo-400 flex-shrink-0" />}
                     {r !== role && <span className="w-[13px] flex-shrink-0" />}
-                    {ROLE_LABELS[r] || r}
+                    <span className="truncate">{ROLE_LABELS[r] || r}</span>
                   </button>
                 ))}
               </div>

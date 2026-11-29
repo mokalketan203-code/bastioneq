@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
   Plus, Edit2, Trash2, CheckCircle,
-  XCircle, Zap, AlertCircle, Loader2,
+  XCircle, Zap, AlertCircle, Loader2, ChevronLeft
 } from 'lucide-react';
 import { api } from '../api';
 import { Policy, PolicyRule, Workload } from '../types';
@@ -182,17 +182,17 @@ export default function PoliciesPage({ envId, envName, trustDomain, role, onToas
   const removeRule = (idx: number) => setFormRules(r => r.filter((_, i) => i !== idx));
 
   return (
-    <div className="flex gap-0 h-full">
+    <div className="flex flex-col md:flex-row gap-0 h-full">
       {/* Policy list */}
-      <div className={`flex flex-col ${selected ? 'w-1/2 border-r border-slate-700/60' : 'w-full'} h-full`}>
+      <div className={`flex flex-col ${selected ? 'hidden md:flex md:w-1/2 md:border-r border-slate-700/60' : 'w-full'} h-full min-w-0`}>
         {/* Toolbar */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-700/60">
+        <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4 border-b border-slate-700/60">
           <div>
             <h2 className="text-base font-semibold text-white">Policies</h2>
             <p className="text-xs text-slate-500 mt-0.5">{policies.length} total · {envName}</p>
           </div>
           {canWrite && (
-            <button onClick={openCreate} className="btn-primary">
+            <button onClick={openCreate} className="btn-primary text-xs md:text-sm">
               <Plus size={14} /> New Policy
             </button>
           )}
@@ -215,80 +215,88 @@ export default function PoliciesPage({ envId, envName, trustDomain, role, onToas
               )}
             </div>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-700/60">
-                  <th className="text-left px-6 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Name</th>
-                  <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Status</th>
-                  <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Rules</th>
-                  <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Version</th>
-                  <th className="px-4 py-3" />
-                </tr>
-              </thead>
-              <tbody>
-                {policies.map(p => {
-                  const badge = STATUS_BADGE[p.status] ?? { label: p.status, cls: 'badge-gray' };
-                  const isSelected = selected?.id === p.id;
-                  return (
-                    <tr
-                      key={p.id}
-                      onClick={() => setSelected(isSelected ? null : p)}
-                      className={`table-row-hover cursor-pointer border-b border-slate-700/30 ${isSelected ? 'bg-indigo-600/10' : ''}`}
-                    >
-                      <td className="px-6 py-3">
-                        <div className="font-medium text-slate-200">{p.name}</div>
-                        {p.description && <div className="text-xs text-slate-500 truncate max-w-xs">{p.description}</div>}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={badge.cls}>{badge.label}</span>
-                      </td>
-                      <td className="px-4 py-3 text-slate-400">{p.rules?.length ?? 0}</td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-500">v{p.current_version}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-1 justify-end">
-                          {canWrite && (
-                            <button onClick={e => { e.stopPropagation(); openEdit(p); }} className="btn-ghost p-1.5" title="Edit">
-                              <Edit2 size={13} />
-                            </button>
-                          )}
-                          {canApprove && p.status === 'draft' && (
-                            <button onClick={e => { e.stopPropagation(); handleCompile(p); }} className="btn-ghost p-1.5 text-blue-400" title="Approve">
-                              <CheckCircle size={13} />
-                            </button>
-                          )}
-                          {canDeploy && p.status === 'validated' && (
-                            <button
-                              onClick={e => { e.stopPropagation(); handleDeploy(p); }}
-                              disabled={deploying === p.id}
-                              className="btn-ghost p-1.5 text-emerald-400"
-                              title="Deploy to Envoy"
-                            >
-                              {deploying === p.id ? <Loader2 size={13} className="animate-spin" /> : <Zap size={13} />}
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm min-w-[500px]">
+                <thead>
+                  <tr className="border-b border-slate-700/60">
+                    <th className="text-left px-4 md:px-6 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Name</th>
+                    <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Status</th>
+                    <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Rules</th>
+                    <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Version</th>
+                    <th className="px-4 py-3" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {policies.map(p => {
+                    const badge = STATUS_BADGE[p.status] ?? { label: p.status, cls: 'badge-gray' };
+                    const isSelected = selected?.id === p.id;
+                    return (
+                      <tr
+                        key={p.id}
+                        onClick={() => setSelected(isSelected ? null : p)}
+                        className={`table-row-hover cursor-pointer border-b border-slate-700/30 ${isSelected ? 'bg-indigo-600/10' : ''}`}
+                      >
+                        <td className="px-4 md:px-6 py-3">
+                          <div className="font-medium text-slate-200">{p.name}</div>
+                          {p.description && <div className="text-xs text-slate-500 truncate max-w-xs">{p.description}</div>}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className={badge.cls}>{badge.label}</span>
+                        </td>
+                        <td className="px-4 py-3 text-slate-400">{p.rules?.length ?? 0}</td>
+                        <td className="px-4 py-3 font-mono text-xs text-slate-500">v{p.current_version}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-1 justify-end">
+                            {canWrite && (
+                              <button onClick={e => { e.stopPropagation(); openEdit(p); }} className="btn-ghost p-1.5" title="Edit">
+                                <Edit2 size={13} />
+                              </button>
+                            )}
+                            {canApprove && p.status === 'draft' && (
+                              <button onClick={e => { e.stopPropagation(); handleCompile(p); }} className="btn-ghost p-1.5 text-blue-400" title="Approve">
+                                <CheckCircle size={13} />
+                              </button>
+                            )}
+                            {canDeploy && p.status === 'validated' && (
+                              <button
+                                onClick={e => { e.stopPropagation(); handleDeploy(p); }}
+                                disabled={deploying === p.id}
+                                className="btn-ghost p-1.5 text-emerald-400"
+                                title="Deploy to Envoy"
+                              >
+                                {deploying === p.id ? <Loader2 size={13} className="animate-spin" /> : <Zap size={13} />}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       </div>
 
       {/* Detail panel */}
       {selected && (
-        <div className="w-1/2 flex flex-col h-full overflow-auto">
-          <div className="flex items-center justify-between px-6 py-4 border-b border-slate-700/60">
+        <div className="w-full md:w-1/2 flex flex-col h-full overflow-auto bg-[#0F1117] min-w-0">
+          <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4 border-b border-slate-700/60">
             <div>
+              <button
+                onClick={() => setSelected(null)}
+                className="md:hidden flex items-center gap-1 text-xs text-indigo-400 hover:text-indigo-300 font-medium mb-1"
+              >
+                <ChevronLeft size={14} /> Back to policies
+              </button>
               <h3 className="text-sm font-semibold text-white">{selected.name}</h3>
               <p className="text-xs text-slate-500 font-mono mt-0.5">v{selected.current_version} · {selected.id.slice(0, 8)}…</p>
             </div>
-            <button onClick={() => setSelected(null)} className="btn-ghost p-1.5"><XCircle size={15} /></button>
+            <button onClick={() => setSelected(null)} className="btn-ghost p-1.5" aria-label="Close detail"><XCircle size={15} /></button>
           </div>
 
-          <div className="p-6 space-y-6">
+          <div className="p-4 md:p-6 space-y-6">
             {/* Rules */}
             <div>
               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Rules</p>
@@ -349,21 +357,21 @@ export default function PoliciesPage({ envId, envName, trustDomain, role, onToas
 
       {/* Create / Edit Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center p-6 pt-16">
+        <div className="fixed inset-0 z-50 flex items-start justify-center p-3 sm:p-6 pt-6 sm:pt-16">
           <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowModal(false)} />
-          <div className="relative card shadow-2xl w-full max-w-2xl max-h-[80vh] flex flex-col">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-700">
-              <h3 className="font-semibold text-white">{editTarget ? 'Edit Policy' : 'New Policy'}</h3>
-              <button onClick={() => setShowModal(false)} className="btn-ghost p-1"><XCircle size={16} /></button>
+          <div className="relative card shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-700">
+              <h3 className="font-semibold text-white text-sm sm:text-base">{editTarget ? 'Edit Policy' : 'New Policy'}</h3>
+              <button onClick={() => setShowModal(false)} className="btn-ghost p-1" aria-label="Close modal"><XCircle size={16} /></button>
             </div>
 
-            <form onSubmit={handleSubmit} className="flex-1 overflow-auto p-6 space-y-5">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="col-span-2">
+            <form onSubmit={handleSubmit} className="flex-1 overflow-auto p-4 sm:p-6 space-y-4 sm:space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                <div className="sm:col-span-2">
                   <label className="label">Policy Name *</label>
                   <input className="input" value={formName} onChange={e => setFormName(e.target.value)} required placeholder="e.g., API Gateway Access" />
                 </div>
-                <div className="col-span-2">
+                <div className="sm:col-span-2">
                   <label className="label">Description</label>
                   <input className="input" value={formDesc} onChange={e => setFormDesc(e.target.value)} placeholder="Optional description" />
                 </div>
@@ -416,7 +424,7 @@ export default function PoliciesPage({ envId, envName, trustDomain, role, onToas
                           </button>
                         )}
                       </div>
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                           <label className="label">Source SPIFFE ID</label>
                           <input className="input mono text-xs" value={rule.source_spiffe_id}

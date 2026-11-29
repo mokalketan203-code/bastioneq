@@ -111,7 +111,7 @@ export default function TeamPage({ orgId, currentUserId, role, onToast }: TeamPa
   }
 
   return (
-    <div className="p-6 space-y-8 overflow-auto">
+    <div className="p-4 md:p-6 space-y-6 md:space-y-8 overflow-auto min-w-0">
       {/* Members */}
       <section>
         <div className="flex items-center justify-between mb-4">
@@ -120,7 +120,7 @@ export default function TeamPage({ orgId, currentUserId, role, onToast }: TeamPa
             <p className="text-xs text-slate-500 mt-0.5">{members.length} active members</p>
           </div>
           {canManage && (
-            <button onClick={() => setShowInvite(true)} className="btn-primary">
+            <button onClick={() => setShowInvite(true)} className="btn-primary text-xs md:text-sm">
               <Plus size={14} /> Invite Member
             </button>
           )}
@@ -129,60 +129,62 @@ export default function TeamPage({ orgId, currentUserId, role, onToast }: TeamPa
           {members.length === 0 ? (
             <div className="flex items-center justify-center h-24 text-slate-500 text-sm">No members.</div>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-700/60">
-                  <th className="text-left px-5 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Member</th>
-                  <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Role</th>
-                  <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Status</th>
-                  <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Joined</th>
-                  {canManage && <th className="px-4 py-3" />}
-                </tr>
-              </thead>
-              <tbody>
-                {members.map(m => (
-                  <tr key={m.id} className="table-row-hover border-b border-slate-700/20">
-                    <td className="px-5 py-3">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-7 h-7 rounded-full bg-slate-700 flex items-center justify-center text-xs font-bold text-slate-300">
-                          {(m.email?.[0] || '?').toUpperCase()}
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm min-w-[550px]">
+                <thead>
+                  <tr className="border-b border-slate-700/60">
+                    <th className="text-left px-5 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Member</th>
+                    <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Role</th>
+                    <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Status</th>
+                    <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Joined</th>
+                    {canManage && <th className="px-4 py-3" />}
+                  </tr>
+                </thead>
+                <tbody>
+                  {members.map(m => (
+                    <tr key={m.id} className="table-row-hover border-b border-slate-700/20">
+                      <td className="px-5 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-7 h-7 rounded-full bg-slate-700 flex items-center justify-center text-xs font-bold text-slate-300">
+                            {(m.email?.[0] || '?').toUpperCase()}
+                          </div>
+                          <div>
+                            <div className="font-medium text-slate-200">{m.full_name || m.email}</div>
+                            <div className="text-xs text-slate-500">{m.email}</div>
+                          </div>
                         </div>
-                        <div>
-                          <div className="font-medium text-slate-200">{m.full_name || m.email}</div>
-                          <div className="text-xs text-slate-500">{m.email}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      {canManage && m.user_id !== currentUserId ? (
-                        <select
-                          className="select text-xs py-1 w-40"
-                          value={m.role_id}
-                          onChange={e => handleUpdateRole(m.user_id, e.target.value)}
-                        >
-                          {ROLE_OPTIONS.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
-                        </select>
-                      ) : (
-                        <span className="text-slate-400 text-xs">{ROLE_LABELS[m.role_id] || m.role_id}</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3"><StatusBadge status={m.status} /></td>
-                    <td className="px-4 py-3 text-xs text-slate-500">
-                      {new Date(m.joined_at).toLocaleDateString('en-GB')}
-                    </td>
-                    {canManage && (
-                      <td className="px-4 py-3 text-right">
-                        {m.user_id !== currentUserId && (
-                          <button onClick={() => handleRemoveMember(m.user_id, m.email)} className="btn-ghost text-red-400 hover:text-red-300 p-1.5">
-                            <Trash2 size={13} />
-                          </button>
+                      </td>
+                      <td className="px-4 py-3">
+                        {canManage && m.user_id !== currentUserId ? (
+                          <select
+                            className="select text-xs py-1 w-36 sm:w-40"
+                            value={m.role_id}
+                            onChange={e => handleUpdateRole(m.user_id, e.target.value)}
+                          >
+                            {ROLE_OPTIONS.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
+                          </select>
+                        ) : (
+                          <span className="text-slate-400 text-xs">{ROLE_LABELS[m.role_id] || m.role_id}</span>
                         )}
                       </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      <td className="px-4 py-3"><StatusBadge status={m.status} /></td>
+                      <td className="px-4 py-3 text-xs text-slate-500">
+                        {new Date(m.joined_at).toLocaleDateString('en-GB')}
+                      </td>
+                      {canManage && (
+                        <td className="px-4 py-3 text-right">
+                          {m.user_id !== currentUserId && (
+                            <button onClick={() => handleRemoveMember(m.user_id, m.email)} className="btn-ghost text-red-400 hover:text-red-300 p-1.5" aria-label="Remove member">
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       </section>
@@ -192,48 +194,50 @@ export default function TeamPage({ orgId, currentUserId, role, onToast }: TeamPa
         <section>
           <h3 className="text-sm font-semibold text-white mb-4">Pending Invitations</h3>
           <div className="card overflow-hidden">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-700/60">
-                  <th className="text-left px-5 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Email</th>
-                  <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Role</th>
-                  <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Expires</th>
-                  {canManage && <th className="px-4 py-3" />}
-                </tr>
-              </thead>
-              <tbody>
-                {invitations.filter(i => i.status === 'pending').map(inv => (
-                  <tr key={inv.id} className="table-row-hover border-b border-slate-700/20">
-                    <td className="px-5 py-3">
-                      <div className="flex items-center gap-2 text-slate-300">
-                        <Mail size={13} className="text-slate-500" /> {inv.email}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-400">{ROLE_LABELS[inv.role_id] || inv.role_id}</td>
-                    <td className="px-4 py-3 text-xs text-slate-500">
-                      {new Date(inv.expires_at).toLocaleDateString('en-GB')}
-                    </td>
-                    {canManage && (
-                      <td className="px-4 py-3 text-right">
-                        <button onClick={() => handleRevoke(inv.id)} className="btn-ghost text-red-400 hover:text-red-300 p-1.5">
-                          <Trash2 size={13} />
-                        </button>
-                      </td>
-                    )}
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm min-w-[500px]">
+                <thead>
+                  <tr className="border-b border-slate-700/60">
+                    <th className="text-left px-5 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Email</th>
+                    <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Role</th>
+                    <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Expires</th>
+                    {canManage && <th className="px-4 py-3" />}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {invitations.filter(i => i.status === 'pending').map(inv => (
+                    <tr key={inv.id} className="table-row-hover border-b border-slate-700/20">
+                      <td className="px-5 py-3">
+                        <div className="flex items-center gap-2 text-slate-300">
+                          <Mail size={13} className="text-slate-500" /> {inv.email}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-400">{ROLE_LABELS[inv.role_id] || inv.role_id}</td>
+                      <td className="px-4 py-3 text-xs text-slate-500">
+                        {new Date(inv.expires_at).toLocaleDateString('en-GB')}
+                      </td>
+                      {canManage && (
+                        <td className="px-4 py-3 text-right">
+                          <button onClick={() => handleRevoke(inv.id)} className="btn-ghost text-red-400 hover:text-red-300 p-1.5" aria-label="Revoke invite">
+                            <Trash2 size={13} />
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </section>
       )}
 
       {/* Invite Modal */}
       {showInvite && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
           <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowInvite(false)} />
-          <div className="relative card shadow-2xl w-full max-w-sm p-6">
-            <h3 className="font-semibold text-white mb-5">Invite Team Member</h3>
+          <div className="relative card shadow-2xl w-full max-w-sm p-5 sm:p-6">
+            <h3 className="font-semibold text-white mb-4 sm:mb-5">Invite Team Member</h3>
             <form onSubmit={handleInvite} className="space-y-4">
               <div>
                 <label className="label">Email address *</label>

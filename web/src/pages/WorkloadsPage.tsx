@@ -72,35 +72,35 @@ export default function WorkloadsPage({ envId, envName, trustDomain, role, onToa
   };
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full min-w-0">
       {/* Stats */}
-      <div className="grid grid-cols-3 gap-4 p-6 pb-0">
-        <div className="card p-4">
-          <p className="text-xs text-slate-500 mb-1">Total Workloads</p>
-          <p className="text-2xl font-bold font-mono text-slate-200">{summary.total}</p>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 md:p-6 pb-0">
+        <div className="card p-3 md:p-4">
+          <p className="text-[11px] md:text-xs text-slate-500 mb-1">Total Workloads</p>
+          <p className="text-xl md:text-2xl font-bold font-mono text-slate-200">{summary.total}</p>
         </div>
-        <div className="card p-4">
-          <p className="text-xs text-slate-500 mb-1">Active</p>
-          <p className="text-2xl font-bold font-mono text-emerald-400">{summary.active}</p>
+        <div className="card p-3 md:p-4">
+          <p className="text-[11px] md:text-xs text-slate-500 mb-1">Active</p>
+          <p className="text-xl md:text-2xl font-bold font-mono text-emerald-400">{summary.active}</p>
         </div>
-        <div className="card p-4">
-          <p className="text-xs text-slate-500 mb-1">Issues</p>
-          <p className="text-2xl font-bold font-mono text-orange-400">{summary.degraded}</p>
+        <div className="card p-3 md:p-4">
+          <p className="text-[11px] md:text-xs text-slate-500 mb-1">Issues</p>
+          <p className="text-xl md:text-2xl font-bold font-mono text-orange-400">{summary.degraded}</p>
         </div>
       </div>
 
       {/* Toolbar */}
-      <div className="flex items-center justify-between px-6 py-4">
+      <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4">
         <p className="text-xs text-slate-500">{workloads.length} workloads · {envName}</p>
         {canWrite && (
-          <button onClick={() => setShowRegister(true)} className="btn-primary">
+          <button onClick={() => setShowRegister(true)} className="btn-primary text-xs md:text-sm">
             <Plus size={14} /> Register Workload
           </button>
         )}
       </div>
 
       {/* Table */}
-      <div className="flex-1 overflow-auto px-6 pb-6">
+      <div className="flex-1 overflow-auto px-4 md:px-6 pb-4 md:pb-6">
         <div className="card overflow-hidden">
           {loading ? (
             <div className="flex items-center justify-center h-48 text-slate-500">
@@ -112,54 +112,56 @@ export default function WorkloadsPage({ envId, envName, trustDomain, role, onToa
               <p className="text-sm">No workloads registered.</p>
             </div>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-700/60">
-                  <th className="text-left px-5 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Name</th>
-                  <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Status</th>
-                  <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">SPIFFE ID</th>
-                  <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Last Seen</th>
-                </tr>
-              </thead>
-              <tbody>
-                {workloads.map(w => {
-                  const st = STATUS_ICON[w.status] ?? { icon: AlertCircle, cls: 'text-slate-400', label: w.status };
-                  const StIcon = st.icon;
-                  return (
-                    <tr key={w.id} className="table-row-hover border-b border-slate-700/20">
-                      <td className="px-5 py-3 font-medium text-slate-200">{w.name}</td>
-                      <td className="px-4 py-3">
-                        <span className={`flex items-center gap-1.5 text-xs ${st.cls}`}>
-                          <StIcon size={12} /> {st.label}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <button
-                          onClick={() => copyToClipboard(w.spiffe_id, onToast)}
-                          className="font-mono text-xs text-slate-400 hover:text-indigo-300 transition-colors text-left truncate max-w-xs block"
-                          title={`${w.spiffe_id} — click to copy`}
-                        >
-                          {w.spiffe_id}
-                        </button>
-                      </td>
-                      <td className="px-4 py-3 text-xs text-slate-500">
-                        {w.last_heartbeat ? new Date(w.last_heartbeat).toLocaleString('en-GB', { hour12: false }) : '—'}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm min-w-[550px]">
+                <thead>
+                  <tr className="border-b border-slate-700/60">
+                    <th className="text-left px-4 md:px-5 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Name</th>
+                    <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Status</th>
+                    <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">SPIFFE ID</th>
+                    <th className="text-left px-4 py-3 text-xs font-medium text-slate-500 uppercase tracking-wide">Last Seen</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {workloads.map(w => {
+                    const st = STATUS_ICON[w.status] ?? { icon: AlertCircle, cls: 'text-slate-400', label: w.status };
+                    const StIcon = st.icon;
+                    return (
+                      <tr key={w.id} className="table-row-hover border-b border-slate-700/20">
+                        <td className="px-4 md:px-5 py-3 font-medium text-slate-200">{w.name}</td>
+                        <td className="px-4 py-3">
+                          <span className={`flex items-center gap-1.5 text-xs ${st.cls}`}>
+                            <StIcon size={12} /> {st.label}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <button
+                            onClick={() => copyToClipboard(w.spiffe_id, onToast)}
+                            className="font-mono text-xs text-slate-400 hover:text-indigo-300 transition-colors text-left truncate max-w-[200px] sm:max-w-xs block"
+                            title={`${w.spiffe_id} — click to copy`}
+                          >
+                            {w.spiffe_id}
+                          </button>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-500">
+                          {w.last_heartbeat ? new Date(w.last_heartbeat).toLocaleString('en-GB', { hour12: false }) : '—'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       </div>
 
       {/* Register Modal */}
       {showRegister && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
           <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowRegister(false)} />
-          <div className="relative card shadow-2xl w-full max-w-md p-6">
-            <h3 className="font-semibold text-white mb-5">Register Workload</h3>
+          <div className="relative card shadow-2xl w-full max-w-md p-5 sm:p-6">
+            <h3 className="font-semibold text-white mb-4 sm:mb-5">Register Workload</h3>
             <form onSubmit={handleRegister} className="space-y-4">
               <div>
                 <label className="label">Service Name *</label>

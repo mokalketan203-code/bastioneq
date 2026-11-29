@@ -54,6 +54,7 @@ export default function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [allRoles, setAllRoles] = useState<string[]>([]);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const refreshRef = useRef(0);
 
   const addToast = useCallback((message: string, type: Toast['type'] = 'info') => {
@@ -225,21 +226,23 @@ export default function App() {
 
   return (
     <>
-      {/* Sidebar */}
+      {/* Sidebar (drawer on mobile, fixed on desktop) */}
       <Sidebar
         currentPage={page}
-        onNavigate={setPage}
+        onNavigate={(p) => {
+          setPage(p);
+          setMobileNavOpen(false);
+        }}
         orgName={orgName}
         userEmail={userEmail}
         role={role}
         onLogout={handleLogout}
+        isOpenMobile={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
       />
 
       {/* Main content area */}
-      <div
-        style={{ marginLeft: 'var(--sidebar-w)', paddingTop: 'var(--topbar-h)' }}
-        className="flex flex-col h-screen overflow-hidden"
-      >
+      <div className="flex flex-col h-screen overflow-hidden w-full md:pl-[220px] pt-[56px]">
         <Topbar
           page={page}
           role={role}
@@ -248,18 +251,19 @@ export default function App() {
           onRoleSwitch={handleRoleSwitch}
           onRefresh={handleRefresh}
           refreshing={refreshing}
+          onToggleMobileNav={() => setMobileNavOpen(prev => !prev)}
         />
 
         {/* Environment selector (if multiple envs) */}
         {envs.length > 1 && (
-          <div className="flex items-center gap-2 px-6 py-2 border-b border-slate-700/40 bg-[#0F1117]">
-            <span className="text-xs text-slate-600">Environment:</span>
-            <div className="flex gap-1">
+          <div className="flex items-center gap-2 px-4 md:px-6 py-2 border-b border-slate-700/40 bg-[#0F1117] overflow-x-auto">
+            <span className="text-xs text-slate-500 whitespace-nowrap">Environment:</span>
+            <div className="flex gap-1 flex-shrink-0">
               {envs.map(e => (
                 <button
                   key={e.id}
                   onClick={() => setCurrentEnv(e)}
-                  className={`text-xs px-2.5 py-1 rounded-md transition-colors ${
+                  className={`text-xs px-2.5 py-1 rounded-md transition-colors whitespace-nowrap ${
                     e.id === envId
                       ? 'bg-indigo-600/20 text-indigo-300 font-medium'
                       : 'text-slate-500 hover:text-slate-300 hover:bg-white/5'
@@ -273,7 +277,7 @@ export default function App() {
         )}
 
         {/* Page content */}
-        <div className="flex-1 overflow-hidden">
+        <div className="flex-1 overflow-hidden min-w-0">
           {renderPage()}
         </div>
       </div>
