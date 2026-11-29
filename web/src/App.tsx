@@ -794,6 +794,30 @@ export function App() {
             {/* Form */}
             {authMode === 'login' ? (
               <form onSubmit={handleLogin} className="space-y-4">
+                {/* Default Credentials Quick-Fill Pill */}
+                <div
+                  className="p-2.5 rounded-xl border flex items-center justify-between text-xs"
+                  style={{
+                    backgroundColor: theme === 'dark' ? 'rgba(139, 92, 246, 0.08)' : 'rgba(139, 92, 246, 0.05)',
+                    borderColor: theme === 'dark' ? 'rgba(139, 92, 246, 0.25)' : 'rgba(139, 92, 246, 0.2)',
+                  }}
+                >
+                  <div className="flex flex-col">
+                    <span className="text-[11px] font-mono text-slate-400">Demo Admin Account:</span>
+                    <span className="text-[11px] font-mono font-bold text-violet-400">admin@acme.com / admin123</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthEmail('admin@acme.com');
+                      setAuthPassword('admin123');
+                    }}
+                    className="px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold text-white bg-violet-600 hover:bg-violet-500 transition-colors shadow-sm"
+                  >
+                    Auto-Fill
+                  </button>
+                </div>
+
                 <div>
                   <label className="block text-xs font-mono text-slate-400 mb-1.5">
                     Corporate Email
@@ -803,7 +827,7 @@ export function App() {
                     required
                     value={authEmail}
                     onChange={(e) => setAuthEmail(e.target.value)}
-                    placeholder="admin@cybercorp.internal"
+                    placeholder="admin@acme.com"
                     className="w-full px-3.5 py-2.5 rounded-xl border text-xs font-mono"
                     style={{
                       backgroundColor: colors.mainBg,
@@ -822,7 +846,7 @@ export function App() {
                     required
                     value={authPassword}
                     onChange={(e) => setAuthPassword(e.target.value)}
-                    placeholder="••••••••••••"
+                    placeholder="admin123"
                     className="w-full px-3.5 py-2.5 rounded-xl border text-xs font-mono"
                     style={{
                       backgroundColor: colors.mainBg,
