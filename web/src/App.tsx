@@ -4,7 +4,8 @@ import Lenis from 'lenis';
 import {
   ShieldCheck, GitPullRequest,
   X, Info, Sparkles,
-  Lock, AlertTriangle, KeyRound
+  Lock, AlertTriangle, KeyRound,
+  Eye, EyeOff
 } from 'lucide-react';
 import { api, getSessionToken } from './api';
 import {
@@ -29,8 +30,8 @@ export function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const colors = THEME_PALETTES[theme];
 
-  // Cyber Boot Loading Screen State
-  const [isBooting, setIsBooting] = useState(true);
+  // Cyber Boot Loading Screen State (Instant load by default for clean UX)
+  const [isBooting, setIsBooting] = useState(false);
 
   // Active Console Suite: 'governance' (Design 1) vs 'platform' (Design 2)
   const [activeSuite, setActiveSuite] = useState<'governance' | 'platform'>('governance');
@@ -76,6 +77,8 @@ export function App() {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [showRegisterPassword, setShowRegisterPassword] = useState(false);
   const [authFullName, setAuthFullName] = useState('');
   const [authOrgName, setAuthOrgName] = useState('');
   const [authPlan, setAuthPlan] = useState<'starter' | 'business' | 'enterprise'>('enterprise');
@@ -192,17 +195,32 @@ export function App() {
         api.getSecurityStats(envId).catch(() => null),
       ]);
 
-      setWorkloads(wList);
-      setPolicies(pList);
-      setSecurityEvents(sEvents);
-      setAuditEvents(aEvents);
-      if (sStats) setSecurityStats(sStats);
-      if (mList.length > 0) setMembers(mList);
-      if (iList.length > 0) setInvitations(iList);
+      const safeWorkloads = Array.isArray(wList) ? wList : [];
+      const safePolicies = Array.isArray(pList) ? pList : [];
+      const safeEvents = Array.isArray(sEvents) ? sEvents : [];
+      const safeAudits = Array.isArray(aEvents) ? aEvents : [];
+      const safeMembers = Array.isArray(mList) ? mList : [];
+      const safeInvitations = Array.isArray(iList) ? iList : [];
 
-      if (pList.length > 0 && !selectedPolicy) {
-        setSelectedPolicy(pList[0]);
-        loadPolicyDetails(pList[0].id);
+      setWorkloads(safeWorkloads);
+      setPolicies(safePolicies);
+      setSecurityEvents(safeEvents);
+      setAuditEvents(safeAudits);
+      if (sStats) setSecurityStats(sStats);
+      if (safeMembers.length > 0) setMembers(safeMembers);
+      setInvitations(safeInvitations);
+
+      if (safePolicies.length > 0) {
+        setSelectedPolicy((prev) => {
+          if (!prev) {
+            loadPolicyDetails(safePolicies[0].id);
+            return safePolicies[0];
+          }
+          const found = safePolicies.find((p) => p.id === prev.id);
+          const next = found || safePolicies[0];
+          loadPolicyDetails(next.id);
+          return next;
+        });
       }
     } catch (e: any) {
       showToast('Data Refresh Failed', e.message, 'danger');
@@ -210,12 +228,13 @@ export function App() {
   }
 
   async function loadPolicyDetails(policyId: string) {
+    if (!policyId) return;
     try {
       const [versions, compiled] = await Promise.all([
         api.listPolicyVersions(policyId).catch(() => []),
         api.compilePolicy(policyId).catch(() => null),
       ]);
-      setPolicyVersions(versions);
+      setPolicyVersions(Array.isArray(versions) ? versions : []);
       setCompiledXDS(compiled);
     } catch (err: any) {
       showToast('Policy Load Error', err.message, 'danger');
@@ -679,15 +698,15 @@ export function App() {
             initial={{ opacity: 0, y: -20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -20, scale: 0.95 }}
-            className="fixed top-5 right-5 z-50 flex items-center gap-3 p-4 rounded-2xl shadow-2xl glass-dropdown border text-xs font-mono max-w-md"
+            className="fixed top-5 right-5 z-50 flex items-center gap-3 p-4 rounded-2xl shadow-2xl glass-dropdown border text-xs font-mono max-w-sm sm:max-w-md overflow-hidden"
             style={{
-              backgroundColor: theme === 'dark' ? 'rgba(15, 11, 30, 0.95)' : 'rgba(255, 255, 255, 0.95)',
+              backgroundColor: theme === 'dark' ? 'rgba(15, 11, 30, 0.96)' : 'rgba(255, 255, 255, 0.96)',
               borderColor: toast.type === 'danger' ? '#F43F5E' : toast.type === 'success' ? '#10B981' : '#8B5CF6',
               boxShadow: colors.shadow,
             }}
           >
             <div
-              className={`p-2 rounded-xl text-white ${
+              className={`p-2 rounded-xl text-white flex-shrink-0 ${
                 toast.type === 'danger'
                   ? 'bg-rose-500'
                   : toast.type === 'success'
@@ -699,12 +718,21 @@ export function App() {
             >
               {toast.type === 'danger' ? <AlertTriangle className="w-4 h-4" /> : <Info className="w-4 h-4" />}
             </div>
-            <div>
-              <div className="font-bold text-sm" style={{ color: colors.mainText }}>
+            <div className="min-w-0 flex-1 overflow-hidden">
+              <div className="font-bold text-sm truncate" style={{ color: colors.mainText }}>
                 {toast.title}
               </div>
-              <div className="text-slate-400 text-xs">{toast.description}</div>
+              <div className="text-slate-400 text-xs break-all line-clamp-2 mt-0.5" style={{ wordBreak: 'break-word' }}>
+                {toast.description}
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              className="text-slate-400 hover:text-white transition-colors flex-shrink-0 p-1"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </motion.div>
         )}
       </AnimatePresence>
@@ -841,19 +869,29 @@ export function App() {
                   <label className="block text-xs font-mono text-slate-400 mb-1.5">
                     Master Password
                   </label>
-                  <input
-                    type="password"
-                    required
-                    value={authPassword}
-                    onChange={(e) => setAuthPassword(e.target.value)}
-                    placeholder="admin123"
-                    className="w-full px-3.5 py-2.5 rounded-xl border text-xs font-mono"
-                    style={{
-                      backgroundColor: colors.mainBg,
-                      borderColor: colors.border,
-                      color: colors.mainText,
-                    }}
-                  />
+                  <div className="relative">
+                    <input
+                      type={showLoginPassword ? 'text' : 'password'}
+                      required
+                      value={authPassword}
+                      onChange={(e) => setAuthPassword(e.target.value)}
+                      placeholder="admin123"
+                      className="w-full px-3.5 py-2.5 pr-10 rounded-xl border text-xs font-mono focus:outline-none focus:border-violet-500"
+                      style={{
+                        backgroundColor: colors.mainBg,
+                        borderColor: colors.border,
+                        color: colors.mainText,
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowLoginPassword(!showLoginPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition-colors p-1"
+                      title={showLoginPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4 text-slate-400" />}
+                    </button>
+                  </div>
                 </div>
 
                 <motion.button
@@ -923,15 +961,25 @@ export function App() {
 
                 <div>
                   <label className="block text-xs font-mono text-slate-400 mb-1">Master Password</label>
-                  <input
-                    type="password"
-                    required
-                    value={authPassword}
-                    onChange={(e) => setAuthPassword(e.target.value)}
-                    placeholder="Minimum 12 characters"
-                    className="w-full px-3.5 py-2 rounded-xl border text-xs font-mono"
-                    style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
-                  />
+                  <div className="relative">
+                    <input
+                      type={showRegisterPassword ? 'text' : 'password'}
+                      required
+                      value={authPassword}
+                      onChange={(e) => setAuthPassword(e.target.value)}
+                      placeholder="Minimum 12 characters"
+                      className="w-full px-3.5 py-2 pr-10 rounded-xl border text-xs font-mono focus:outline-none focus:border-violet-500"
+                      style={{ backgroundColor: colors.mainBg, borderColor: colors.border, color: colors.mainText }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRegisterPassword(!showRegisterPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition-colors p-1"
+                      title={showRegisterPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showRegisterPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4 text-slate-400" />}
+                    </button>
+                  </div>
                 </div>
 
                 <motion.button
@@ -976,8 +1024,8 @@ export function App() {
             onSelectGovScreen={setGovScreen}
             platformScreen={platformScreen}
             onSelectPlatformScreen={setPlatformScreen}
-            telemetryCount={securityEvents.length}
-            draftPoliciesCount={policies.filter((p) => p.status === 'draft').length}
+            telemetryCount={Array.isArray(securityEvents) ? securityEvents.length : 0}
+            draftPoliciesCount={(Array.isArray(policies) ? policies : []).filter((p) => p.status === 'draft').length}
           />
 
           {/* Framer Motion View Transitions */}
@@ -1056,7 +1104,7 @@ export function App() {
                       onExportJSON={handleExportJSON}
                       onExportCSV={handleExportCSV}
                       isExporting={isExportingAudit}
-                      onCopyHash={(hash) => showToast('Hash Copied', hash, 'info')}
+                      onCopyHash={(hash) => showToast('Hash Copied', hash.length > 28 ? `${hash.slice(0, 16)}...${hash.slice(-8)}` : hash, 'info')}
                     />
                   )}
                 </>
@@ -1075,7 +1123,7 @@ export function App() {
                   onDeleteEnv={handleDeleteEnv}
                   onRemoveMember={handleRemoveMember}
                   onUpdateMemberRole={handleUpdateMemberRole}
-                  onCopyText={(text) => showToast('Copied', text, 'info')}
+                  onCopyText={(text) => showToast('Copied to Clipboard', text.length > 32 ? `${text.slice(0, 24)}...` : text, 'info')}
                   activeSubView={platformScreen}
                   healthStatus={healthStatus}
                   canManageTeam={canManageTeam}

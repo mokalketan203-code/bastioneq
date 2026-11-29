@@ -405,7 +405,7 @@ func (m *MemoryStore) ListUserOrganizations(ctx context.Context, userID string) 
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var orgs []*models.Organization
+	orgs := make([]*models.Organization, 0)
 	for _, mem := range m.memberships {
 		if mem.UserID == userID {
 			if o, ok := m.orgs[mem.OrganizationID]; ok {
@@ -420,7 +420,7 @@ func (m *MemoryStore) ListOrganizationMembers(ctx context.Context, orgID string)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var list []*models.OrganizationMemberDetails
+	list := make([]*models.OrganizationMemberDetails, 0)
 	for _, mem := range m.memberships {
 		if mem.OrganizationID == orgID {
 			u, ok := m.users[mem.UserID]
@@ -517,7 +517,7 @@ func (m *MemoryStore) ListOrganizationInvitations(ctx context.Context, orgID str
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var list []*models.Invitation
+	list := make([]*models.Invitation, 0)
 	for _, inv := range m.invitations {
 		if inv.OrganizationID == orgID {
 			list = append(list, inv)

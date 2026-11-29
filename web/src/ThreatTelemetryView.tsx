@@ -43,7 +43,9 @@ export const ThreatTelemetryView: React.FC<ThreatTelemetryProps> = ({
   setEnvFilter,
   isAuditor,
 }) => {
-  const filteredEvents = events.filter((ev) => {
+  const safeEvents = Array.isArray(events) ? events : [];
+
+  const filteredEvents = safeEvents.filter((ev) => {
     if (severityFilter !== 'ALL' && ev.severity !== severityFilter) return false;
     if (decisionFilter === 'DENY' && ev.decision === 'PERMITTED') return false;
     if (decisionFilter === 'ALLOW' && ev.decision !== 'PERMITTED') return false;
@@ -51,11 +53,11 @@ export const ThreatTelemetryView: React.FC<ThreatTelemetryProps> = ({
     return true;
   });
 
-  const total = stats?.total_events || events.length;
-  const permitted = stats?.permitted_count || events.filter((e) => e.decision === 'PERMITTED').length;
-  const denied = stats?.denied_count || events.filter((e) => e.decision !== 'PERMITTED').length;
-  const critical = stats?.critical_alerts || events.filter((e) => e.severity === 'CRITICAL').length;
-  const warnings = stats?.warning_alerts || events.filter((e) => e.severity === 'WARNING').length;
+  const total = stats?.total_events ?? safeEvents.length;
+  const permitted = stats?.permitted_count ?? safeEvents.filter((e) => e.decision === 'PERMITTED').length;
+  const denied = stats?.denied_count ?? safeEvents.filter((e) => e.decision !== 'PERMITTED').length;
+  const critical = stats?.critical_alerts ?? safeEvents.filter((e) => e.severity === 'CRITICAL').length;
+  const warnings = stats?.warning_alerts ?? safeEvents.filter((e) => e.severity === 'WARNING').length;
 
   return (
     <div className="space-y-6">

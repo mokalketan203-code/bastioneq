@@ -40,7 +40,9 @@ export const AuditVaultView: React.FC<AuditVaultProps> = ({
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const filtered = auditEvents.filter((ev) => {
+  const safeAudit = Array.isArray(auditEvents) ? auditEvents : [];
+
+  const filtered = safeAudit.filter((ev) => {
     if (!searchTerm) return true;
     const term = searchTerm.toLowerCase();
     return (

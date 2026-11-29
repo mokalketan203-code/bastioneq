@@ -107,13 +107,19 @@ export const api = {
   // Organizations
   createOrganization: (data: { name: string; slug: string; plan?: string }) =>
     request<Organization>('/v1/organizations', { method: 'POST', body: JSON.stringify(data) }),
-  listOrganizations: () => request<Organization[]>('/v1/organizations'),
+  listOrganizations: async () => {
+    const res = await request<Organization[]>('/v1/organizations');
+    return Array.isArray(res) ? res : [];
+  },
   getOrganization: (id: string) => request<Organization>(`/v1/organizations/${id}`),
 
   // Environments
   createEnvironment: (data: { organization_id: string; name: string; trust_domain: string; description?: string }) =>
     request<Environment>('/v1/environments', { method: 'POST', body: JSON.stringify(data) }),
-  listEnvironments: (orgId: string) => request<Environment[]>(`/v1/environments?organization_id=${orgId}`),
+  listEnvironments: async (orgId: string) => {
+    const res = await request<Environment[]>(`/v1/environments?organization_id=${orgId}`);
+    return Array.isArray(res) ? res : [];
+  },
   updateEnvironment: (envId: string, data: { name: string; description?: string }) =>
     request<Environment>(`/v1/environments/${envId}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteEnvironment: (envId: string, force = false) =>
@@ -122,18 +128,24 @@ export const api = {
   // Workloads
   createWorkload: (data: { environment_id: string; name: string; spiffe_id: string }) =>
     request<Workload>('/v1/workloads', { method: 'POST', body: JSON.stringify(data) }),
-  listWorkloads: (envId?: string) =>
-    request<Workload[]>(envId ? `/v1/workloads?environment_id=${envId}` : '/v1/workloads'),
+  listWorkloads: async (envId?: string) => {
+    const res = await request<Workload[]>(envId ? `/v1/workloads?environment_id=${envId}` : '/v1/workloads');
+    return Array.isArray(res) ? res : [];
+  },
 
   // Policies
   createPolicy: (data: any) => request<Policy>('/v1/policies', { method: 'POST', body: JSON.stringify(data) }),
   getPolicy: (policyId: string) => request<Policy>(`/v1/policies/${policyId}`),
   updatePolicy: (policyId: string, data: { name?: string; description?: string; rules: any[]; change_summary?: string }) =>
     request<Policy>(`/v1/policies/${policyId}`, { method: 'PUT', body: JSON.stringify(data) }),
-  listPolicies: (envId?: string) =>
-    request<Policy[]>(envId ? `/v1/policies?environment_id=${envId}` : '/v1/policies'),
-  listPolicyVersions: (policyId: string) =>
-    request<PolicyVersion[]>(`/v1/policies/${policyId}/versions`),
+  listPolicies: async (envId?: string) => {
+    const res = await request<Policy[]>(envId ? `/v1/policies?environment_id=${envId}` : '/v1/policies');
+    return Array.isArray(res) ? res : [];
+  },
+  listPolicyVersions: async (policyId: string) => {
+    const res = await request<PolicyVersion[]>(`/v1/policies/${policyId}/versions`);
+    return Array.isArray(res) ? res : [];
+  },
   getPolicyVersion: (policyId: string, versionNumber: number) =>
     request<PolicyVersion>(`/v1/policies/${policyId}/versions/${versionNumber}`),
   compilePolicy: (policyId: string) =>
@@ -154,7 +166,7 @@ export const api = {
     ),
 
   // Telemetry & Auditing (Sprint 6)
-  listSecurityEvents: (params?: { environment_id?: string; decision?: string; severity?: string; source_identity?: string; limit?: number }) => {
+  listSecurityEvents: async (params?: { environment_id?: string; decision?: string; severity?: string; source_identity?: string; limit?: number }) => {
     const q = new URLSearchParams();
     if (params?.environment_id) q.set('environment_id', params.environment_id);
     if (params?.decision) q.set('decision', params.decision);
@@ -162,17 +174,19 @@ export const api = {
     if (params?.source_identity) q.set('source_identity', params.source_identity);
     if (params?.limit) q.set('limit', String(params.limit));
     const qs = q.toString();
-    return request<SecurityEvent[]>(qs ? `/v1/security/events?${qs}` : '/v1/security/events');
+    const res = await request<SecurityEvent[]>(qs ? `/v1/security/events?${qs}` : '/v1/security/events');
+    return Array.isArray(res) ? res : [];
   },
   getSecurityStats: (envId?: string) =>
     request<SecurityStats>(envId ? `/v1/security/stats?environment_id=${envId}` : '/v1/security/stats'),
-  listAuditEvents: (params?: { action?: string; resource_type?: string; limit?: number }) => {
+  listAuditEvents: async (params?: { action?: string; resource_type?: string; limit?: number }) => {
     const q = new URLSearchParams();
     if (params?.action) q.set('action', params.action);
     if (params?.resource_type) q.set('resource_type', params.resource_type);
     if (params?.limit) q.set('limit', String(params.limit));
     const qs = q.toString();
-    return request<AuditEvent[]>(qs ? `/v1/audit-events?${qs}` : '/v1/audit-events');
+    const res = await request<AuditEvent[]>(qs ? `/v1/audit-events?${qs}` : '/v1/audit-events');
+    return Array.isArray(res) ? res : [];
   },
   exportAuditEventsJSON: (limit = 1000) =>
     request<AuditVerificationReport>(`/v1/audit-events/export?format=json&limit=${limit}`),
@@ -191,7 +205,10 @@ export const api = {
     ),
 
   // Team & Organization Management (Sprint 3)
-  listMembers: (orgId: string) => request<OrganizationMember[]>(`/v1/organizations/${orgId}/members`),
+  listMembers: async (orgId: string) => {
+    const res = await request<OrganizationMember[]>(`/v1/organizations/${orgId}/members`);
+    return Array.isArray(res) ? res : [];
+  },
   updateMemberRole: (orgId: string, userId: string, role: string) =>
     request<{ status: string; user_id: string; role: string }>(`/v1/organizations/${orgId}/members/${userId}/role`, {
       method: 'PUT',
@@ -200,7 +217,10 @@ export const api = {
   removeMember: (orgId: string, userId: string) =>
     request<void>(`/v1/organizations/${orgId}/members/${userId}`, { method: 'DELETE' }),
 
-  listInvitations: (orgId: string) => request<Invitation[]>(`/v1/organizations/${orgId}/invitations`),
+  listInvitations: async (orgId: string) => {
+    const res = await request<Invitation[]>(`/v1/organizations/${orgId}/invitations`);
+    return Array.isArray(res) ? res : [];
+  },
   createInvitation: (orgId: string, data: { email: string; role_id: string }) =>
     request<Invitation>(`/v1/organizations/${orgId}/invitations`, {
       method: 'POST',

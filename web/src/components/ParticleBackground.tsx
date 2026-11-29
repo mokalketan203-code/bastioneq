@@ -125,7 +125,7 @@ export const ParticleBackground: React.FC<ParticleBackgroundProps> = ({ theme })
   return (
     <canvas
       ref={canvasRef}
-      className="pointer-events-none fixed inset-0 z-0 opacity-75"
+      className={`pointer-events-none fixed inset-0 z-0 transition-opacity duration-700 ${theme === 'dark' ? 'opacity-20' : 'opacity-10'}`}
     />
   );
 };

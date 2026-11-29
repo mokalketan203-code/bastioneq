@@ -120,7 +120,7 @@ export const PlatformConsoleView: React.FC<PlatformConsoleProps> = ({
             }}
           >
             <h4 className="font-heading font-bold text-base mb-4" style={{ color: colors.mainText }}>
-              Active Organization Roster ({members.length})
+              Active Organization Roster ({Array.isArray(members) ? members.length : 0})
             </h4>
 
             <div className="overflow-x-auto">
@@ -134,7 +134,7 @@ export const PlatformConsoleView: React.FC<PlatformConsoleProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-700/15">
-                  {members.map((m) => (
+                  {(members || []).map((m) => (
                     <tr key={m.id || m.user_id} className="hover:bg-violet-500/5 transition-colors">
                       <td className="py-3 pl-2 font-bold text-white flex items-center gap-2">
                         <div className="h-7 w-7 rounded-full bg-violet-600/30 text-violet-300 font-bold flex items-center justify-center text-xs border border-violet-500/30">
@@ -188,7 +188,7 @@ export const PlatformConsoleView: React.FC<PlatformConsoleProps> = ({
           </GlassCard>
 
           {/* Pending Invitations */}
-          {invitations.length > 0 && (
+          {Array.isArray(invitations) && invitations.length > 0 && (
             <GlassCard
               className="p-6 border"
               style={{
@@ -201,7 +201,7 @@ export const PlatformConsoleView: React.FC<PlatformConsoleProps> = ({
                 Pending 7-Day Cryptographic Invitations ({invitations.length})
               </h4>
               <div className="space-y-2">
-                {invitations.map((inv) => (
+                {(invitations || []).map((inv) => (
                   <div
                     key={inv.id}
                     className="p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs font-mono"
@@ -275,9 +275,9 @@ export const PlatformConsoleView: React.FC<PlatformConsoleProps> = ({
           </GlassCard>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {environments.map((env) => {
+            {(environments || []).map((env) => {
               const isCurrent = currentEnv?.id === env.id;
-              const envWorkloads = workloads.filter((w) => w.environment_id === env.id);
+              const envWorkloads = (workloads || []).filter((w) => w.environment_id === env.id);
               return (
                 <GlassCard
                   key={env.id}
@@ -408,7 +408,7 @@ export const PlatformConsoleView: React.FC<PlatformConsoleProps> = ({
                       </tr>
                     );
                   })}
-                  {workloads.length === 0 && (
+                  {(!workloads || workloads.length === 0) && (
                     <tr>
                       <td colSpan={6} className="py-12 text-center text-slate-500 font-mono">
                         No SPIFFE workloads registered in this environment.

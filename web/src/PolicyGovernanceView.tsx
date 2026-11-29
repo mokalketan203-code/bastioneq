@@ -38,6 +38,9 @@ export const PolicyGovernanceView: React.FC<PolicyGovernanceProps> = ({
   const [diffFormat, setDiffFormat] = useState<'JSON' | 'YAML'>('JSON');
   const [copiedHash, setCopiedHash] = useState(false);
 
+  const safePolicies = Array.isArray(policies) ? policies : [];
+  const safeVersions = Array.isArray(policyVersions) ? policyVersions : [];
+
   const isApprover = currentUserRole === 'policy_approver' || currentUserRole === 'org_owner';
   const isSecurityAdmin = currentUserRole === 'security_admin' || currentUserRole === 'org_owner';
 
@@ -111,7 +114,7 @@ export const PolicyGovernanceView: React.FC<PolicyGovernanceProps> = ({
                   Zero-Trust Policies
                 </h4>
                 <p className="text-[11px] text-slate-400 font-mono">
-                  {policies.length} active policy specifications
+                  {safePolicies.length} active policy specifications
                 </p>
               </div>
 
@@ -129,7 +132,7 @@ export const PolicyGovernanceView: React.FC<PolicyGovernanceProps> = ({
 
             {/* Policy List */}
             <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
-              {policies.map((p) => {
+              {safePolicies.map((p) => {
                 const isSelected = selectedPolicy?.id === p.id;
                 const isDraft = p.status === 'draft';
                 const isDeployed = p.status === 'deployed';
@@ -172,7 +175,7 @@ export const PolicyGovernanceView: React.FC<PolicyGovernanceProps> = ({
                 );
               })}
 
-              {policies.length === 0 && (
+              {safePolicies.length === 0 && (
                 <div className="py-12 text-center text-slate-500 text-xs font-mono">
                   No policies authored in this environment yet.
                 </div>
@@ -230,7 +233,7 @@ export const PolicyGovernanceView: React.FC<PolicyGovernanceProps> = ({
                     )}
                   </div>
                 ))}
-                {policyVersions.length === 0 && (
+                {safeVersions.length === 0 && (
                   <div className="text-[11px] text-slate-500 font-mono py-2">
                     Single revision recorded.
                   </div>
