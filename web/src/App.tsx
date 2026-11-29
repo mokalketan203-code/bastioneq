@@ -215,6 +215,8 @@ export default function App() {
             orgName={orgName}
             userEmail={userEmail}
             fullName={userName}
+            role={role}
+            plan={profile.organization?.plan || profile.organizations?.[0]?.plan || 'starter'}
             onToast={addToast}
           />
         );
