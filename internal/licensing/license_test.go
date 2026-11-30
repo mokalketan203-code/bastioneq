@@ -83,4 +83,28 @@ func TestQuotaEnforcement(t *testing.T) {
 	if err := CheckWorkloadQuota("business", 100); err == nil {
 		t.Fatal("Expected quota exceeded error for 100 workloads on business, got nil")
 	}
+
+	// Environment quota: Starter allows 2 environments
+	if err := CheckEnvironmentQuota("starter", 1); err != nil {
+		t.Fatalf("Expected 1 environment permitted on starter, got: %v", err)
+	}
+	if err := CheckEnvironmentQuota("starter", 2); err == nil {
+		t.Fatal("Expected quota exceeded error for 2 environments on starter, got nil")
+	}
+
+	// Policy quota: Starter allows 50 policies
+	if err := CheckPolicyQuota("starter", 49); err != nil {
+		t.Fatalf("Expected 49 policies permitted on starter, got: %v", err)
+	}
+	if err := CheckPolicyQuota("starter", 50); err == nil {
+		t.Fatal("Expected quota exceeded error for 50 policies on starter, got nil")
+	}
+
+	// Audit export permission: Starter disallowed, Business allowed
+	if err := CheckAuditExportAllowed("starter"); err == nil {
+		t.Fatal("Expected audit export to be disallowed on starter, got nil")
+	}
+	if err := CheckAuditExportAllowed("business"); err != nil {
+		t.Fatalf("Expected audit export to be allowed on business, got: %v", err)
+	}
 }

@@ -17,6 +17,7 @@ import (
 
 	"github.com/securemesh/securemesh/internal/api/middleware"
 	"github.com/securemesh/securemesh/internal/database"
+	"github.com/securemesh/securemesh/internal/licensing"
 	"github.com/securemesh/securemesh/internal/models"
 )
 
@@ -308,6 +309,18 @@ func (h *TelemetryHandler) ExportAuditEvents(w http.ResponseWriter, r *http.Requ
 	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
 	if format == "" {
 		format = "json"
+	}
+
+	if format == "csv" {
+		org, orgErr := h.store.GetOrganization(r.Context(), lookupOrgID)
+		plan := "starter"
+		if orgErr == nil && org != nil && org.Plan != "" {
+			plan = org.Plan
+		}
+		if quotaErr := licensing.CheckAuditExportAllowed(plan); quotaErr != nil {
+			WriteError(w, r, http.StatusForbidden, "QUOTA_EXCEEDED", quotaErr.Error())
+			return
+		}
 	}
 
 	limit := 1000

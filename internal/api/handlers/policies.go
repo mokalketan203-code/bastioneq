@@ -14,6 +14,7 @@ import (
 	"github.com/securemesh/securemesh/internal/api/middleware"
 	"github.com/securemesh/securemesh/internal/database"
 	"github.com/securemesh/securemesh/internal/envoy"
+	"github.com/securemesh/securemesh/internal/licensing"
 	"github.com/securemesh/securemesh/internal/models"
 	"github.com/securemesh/securemesh/internal/policy"
 )
@@ -72,6 +73,20 @@ func (h *PolicyHandler) CreatePolicy(w http.ResponseWriter, r *http.Request) {
 		}
 		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to retrieve environment")
 		return
+	}
+
+	// Enforce organization policy quota
+	org, orgErr := h.store.GetOrganization(r.Context(), env.OrganizationID)
+	plan := "starter"
+	if orgErr == nil && org != nil && org.Plan != "" {
+		plan = org.Plan
+	}
+	existingPolicies, listErr := h.store.ListPolicies(r.Context(), env.OrganizationID, "")
+	if listErr == nil {
+		if quotaErr := licensing.CheckPolicyQuota(plan, len(existingPolicies)); quotaErr != nil {
+			WriteError(w, r, http.StatusForbidden, "QUOTA_EXCEEDED", quotaErr.Error())
+			return
+		}
 	}
 
 	// Validate policy rules syntax and conflicts

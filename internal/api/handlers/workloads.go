@@ -9,6 +9,7 @@ import (
 
 	"github.com/securemesh/securemesh/internal/api/middleware"
 	"github.com/securemesh/securemesh/internal/database"
+	"github.com/securemesh/securemesh/internal/licensing"
 	"github.com/securemesh/securemesh/internal/models"
 	"github.com/securemesh/securemesh/internal/spiffe"
 )
@@ -61,6 +62,20 @@ func (h *WorkloadHandler) CreateWorkload(w http.ResponseWriter, r *http.Request)
 		}
 		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to retrieve environment")
 		return
+	}
+
+	// Enforce organization workload quota
+	org, orgErr := h.store.GetOrganization(r.Context(), env.OrganizationID)
+	plan := "starter"
+	if orgErr == nil && org != nil && org.Plan != "" {
+		plan = org.Plan
+	}
+	existingWorkloads, listErr := h.store.ListWorkloads(r.Context(), env.OrganizationID, "")
+	if listErr == nil {
+		if quotaErr := licensing.CheckWorkloadQuota(plan, len(existingWorkloads)); quotaErr != nil {
+			WriteError(w, r, http.StatusForbidden, "QUOTA_EXCEEDED", quotaErr.Error())
+			return
+		}
 	}
 
 	// Cryptographically validate SPIFFE ID against environment trust domain

@@ -64,8 +64,35 @@ func CheckEnvironmentQuota(plan string, currentCount int) error {
 	}
 
 	if currentCount >= limits.MaxEnvironments {
-		return fmt.Errorf("%w: plan '%s' allows a maximum of %d environments (current: %d).",
+		return fmt.Errorf("%w: plan '%s' allows a maximum of %d environments (current: %d). Upgrade to Business or Enterprise.",
 			ErrQuotaExceeded, plan, limits.MaxEnvironments, currentCount)
+	}
+	return nil
+}
+
+// CheckPolicyQuota verifies policy limits.
+func CheckPolicyQuota(plan string, currentCount int) error {
+	limits, ok := TierLimits[plan]
+	if !ok {
+		limits = TierLimits["starter"]
+	}
+
+	if currentCount >= limits.MaxPolicies {
+		return fmt.Errorf("%w: plan '%s' allows a maximum of %d policies (current: %d). Upgrade to Business or Enterprise.",
+			ErrQuotaExceeded, plan, limits.MaxPolicies, currentCount)
+	}
+	return nil
+}
+
+// CheckAuditExportAllowed verifies if audit export is permitted for the plan.
+func CheckAuditExportAllowed(plan string) error {
+	limits, ok := TierLimits[plan]
+	if !ok {
+		limits = TierLimits["starter"]
+	}
+
+	if !limits.AuditExport {
+		return fmt.Errorf("%w: CSV audit log export requires a Business or Enterprise plan.", ErrQuotaExceeded)
 	}
 	return nil
 }

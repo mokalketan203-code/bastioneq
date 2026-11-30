@@ -10,6 +10,7 @@ import (
 
 	"github.com/securemesh/securemesh/internal/api/middleware"
 	"github.com/securemesh/securemesh/internal/database"
+	"github.com/securemesh/securemesh/internal/licensing"
 	"github.com/securemesh/securemesh/internal/models"
 	"github.com/securemesh/securemesh/internal/spiffe"
 )
@@ -59,6 +60,20 @@ func (h *EnvironmentHandler) CreateEnvironment(w http.ResponseWriter, r *http.Re
 	if err := spiffe.ValidateTrustDomain(req.TrustDomain); err != nil {
 		WriteError(w, r, http.StatusBadRequest, "INVALID_TRUST_DOMAIN", "Trust domain validation failed: "+err.Error())
 		return
+	}
+
+	// Enforce organization environment quota
+	org, orgErr := h.store.GetOrganization(r.Context(), req.OrganizationID)
+	plan := "starter"
+	if orgErr == nil && org != nil && org.Plan != "" {
+		plan = org.Plan
+	}
+	existingEnvs, listErr := h.store.ListEnvironments(r.Context(), req.OrganizationID)
+	if listErr == nil {
+		if quotaErr := licensing.CheckEnvironmentQuota(plan, len(existingEnvs)); quotaErr != nil {
+			WriteError(w, r, http.StatusForbidden, "QUOTA_EXCEEDED", quotaErr.Error())
+			return
+		}
 	}
 
 	rawID := make([]byte, 16)
