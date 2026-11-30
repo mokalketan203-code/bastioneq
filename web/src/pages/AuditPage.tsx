@@ -56,12 +56,20 @@ export default function AuditPage({ role, onToast }: AuditPageProps) {
     }
   };
 
-  const handleExportCSV = () => {
-    const url = api.getAuditExportCSVUrl(1000);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `audit-export-${Date.now()}.csv`;
-    a.click();
+  const handleExportCSV = async () => {
+    try {
+      const csvData = await api.exportAuditEventsCSV(1000);
+      const blob = new Blob([csvData], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `audit-export-${Date.now()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      onToast('Exported CSV.', 'success');
+    } catch (e: any) {
+      onToast(e.message, 'error');
+    }
   };
 
   const handleExportJSON = async () => {

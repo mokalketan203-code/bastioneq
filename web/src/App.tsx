@@ -25,19 +25,20 @@ interface Toast {
 let toastIdSeq = 0;
 
 function ToastContainer({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: (id: number) => void }) {
+  if (toasts.length === 0) return null;
   return (
-    <div className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2 w-80">
+    <div className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2 w-80 pointer-events-none max-w-[calc(100vw-2.5rem)]">
       {toasts.map(t => (
         <div
           key={t.id}
-          className={`flex items-start gap-2.5 p-3.5 rounded-lg border shadow-xl text-sm animate-in slide-in-from-right-2 duration-200 ${
-            t.type === 'error'   ? 'bg-[#1E1215] border-red-500/40 text-red-300' :
-            t.type === 'success' ? 'bg-[#111E18] border-emerald-500/40 text-emerald-300' :
-                                   'bg-[#111624] border-blue-500/40 text-blue-300'
+          className={`pointer-events-auto flex items-start gap-2.5 p-3.5 rounded-lg border shadow-2xl text-xs md:text-sm animate-in slide-in-from-right-3 fade-in duration-200 ${
+            t.type === 'error'   ? 'bg-[#1E1215]/95 border-red-500/40 text-red-200 backdrop-blur-sm' :
+            t.type === 'success' ? 'bg-[#111E18]/95 border-emerald-500/40 text-emerald-200 backdrop-blur-sm' :
+                                   'bg-[#111624]/95 border-blue-500/40 text-blue-200 backdrop-blur-sm'
           }`}
         >
           <span className="flex-1 break-words leading-snug">{t.message}</span>
-          <button onClick={() => onDismiss(t.id)} className="opacity-50 hover:opacity-100 flex-shrink-0 mt-0.5">✕</button>
+          <button onClick={() => onDismiss(t.id)} className="opacity-60 hover:opacity-100 flex-shrink-0 mt-0.5 text-xs px-1">✕</button>
         </div>
       ))}
     </div>
@@ -58,9 +59,19 @@ export default function App() {
   const refreshRef = useRef(0);
 
   const addToast = useCallback((message: string, type: Toast['type'] = 'info') => {
-    const id = ++toastIdSeq;
-    setToasts(ts => [...ts, { id, message, type }]);
-    setTimeout(() => setToasts(ts => ts.filter(t => t.id !== id)), 5000);
+    setToasts(ts => {
+      // Deduplicate: if an identical message is already active, don't spam another copy
+      if (ts.some(t => t.message === message)) {
+        return ts;
+      }
+      const id = ++toastIdSeq;
+      // Cap at maximum 3 visible toasts to prevent flooding the screen
+      const trimmed = ts.length >= 3 ? ts.slice(ts.length - 2) : ts;
+      setTimeout(() => {
+        setToasts(current => current.filter(t => t.id !== id));
+      }, 3500);
+      return [...trimmed, { id, message, type }];
+    });
   }, []);
 
   const dismissToast = (id: number) => setToasts(ts => ts.filter(t => t.id !== id));

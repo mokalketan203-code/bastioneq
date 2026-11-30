@@ -190,6 +190,16 @@ export const api = {
   },
   exportAuditEventsJSON: (limit = 1000) =>
     request<AuditVerificationReport>(`/v1/audit-events/export?format=json&limit=${limit}`),
+  exportAuditEventsCSV: async (limit = 1000): Promise<string> => {
+    const token = getSessionToken();
+    const headers: Record<string, string> = {};
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(`/v1/audit-events/export?format=csv&limit=${limit}`, { headers });
+    if (!res.ok) {
+      throw new Error(`Export failed: ${res.status} ${res.statusText}`);
+    }
+    return res.text();
+  },
   getAuditExportCSVUrl: (limit = 1000) => `/v1/audit-events/export?format=csv&limit=${limit}`,
   verifyAuditIntegrity: () =>
     request<{ organization_id: string; total_events: number; verified_events: number; tampered_events: number; all_hashes_valid: boolean; integrity_status: string; verified_at: string }>(
