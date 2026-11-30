@@ -112,9 +112,171 @@ securemesh/
 │   └── backlog.md
 ├── deployments/
 │   ├── docker-compose/          # Self-contained local stack
-│   ├── k8s/                     # Helm chart / Kubernetes manifests
+│   ├── helm/securemesh/         # Production Helm chart (PostgreSQL, Control Plane, Dashboard, Agent)
+│   ├── k8s/                     # Standalone Kubernetes manifests
 │   └── terraform/               # AWS production infrastructure (ECS Fargate, RDS, KMS)
 ├── web/                         # React/TypeScript customer administrative dashboard
 ├── go.mod
 └── go.sum
+```
+
+---
+
+## Quickstart & Deployment
+
+### 1. Docker Compose (Full Stack)
+
+To run the complete production-ready stack (PostgreSQL, Control Plane, Dashboard, and Node Agent) locally:
+
+```bash
+# Clone the repository
+git clone https://github.com/securemesh/securemesh.git
+cd securemesh
+
+# Copy the environment template
+cp .env.example .env
+
+# Spin up all containers
+docker compose up -d
+
+# Verify service health
+curl -f http://localhost:8080/healthz
+curl -f http://localhost:8080/readyz
+```
+
+- **Dashboard UI**: `http://localhost:3000`
+- **Control Plane API**: `http://localhost:8080`
+- **Default Seeded Admin**:
+  - **Email**: `admin@acme.com`
+  - **Password**: `admin123`
+  - **Role**: `org_admin` / `org_owner`
+
+---
+
+### 2. Kubernetes Deployment via Helm
+
+SecureMesh includes a complete, enterprise-grade Helm chart with non-root security profiles (UID `10001`), in-cluster PostgreSQL `StatefulSet` with persistent volume storage, liveness/readiness probes, and Envoy agent sidecars:
+
+```bash
+# Ensure Kubernetes cluster is connected
+kubectl cluster-info
+
+# Install or upgrade SecureMesh in a dedicated namespace
+helm upgrade --install securemesh deployments/helm/securemesh \
+  --namespace securemesh \
+  --create-namespace
+
+# Check rollout status
+kubectl get pods -n securemesh -w
+```
+
+#### Accessing Services in Kubernetes:
+```bash
+# Port-forward the Dashboard
+kubectl port-forward -n securemesh svc/securemesh-dashboard 3000:80
+
+# Port-forward the Control Plane
+kubectl port-forward -n securemesh svc/securemesh-controlplane 8080:8080
+```
+
+---
+
+### 3. Local Development from Source
+
+#### Prerequisites
+- Go 1.27+
+- Node.js 20+ & npm
+
+```bash
+# Terminal 1: Start the Control Plane (in-memory mode for fast development)
+export SECUREMESH_ENV="development"
+export SECUREMESH_SERVER_PORT="8080"
+export SECUREMESH_DB_BACKEND="memory"
+go run ./cmd/securemesh-controlplane
+
+# Terminal 2: Start the Web Dashboard
+cd web
+npm install
+npm run dev
+```
+
+Visit `http://localhost:5173` to interact with the live dashboard.
+
+---
+
+## Operator CLI (`securemesh-cli`)
+
+The repository includes a dedicated operations CLI tool for security audits, policy management, and dry-run traffic simulation:
+
+```bash
+# Build the CLI
+go build -o securemesh-cli ./cmd/securemesh-cli
+
+# 1. Check Control Plane & Database Health
+./securemesh-cli --url http://localhost:8080 health
+
+# 2. Authenticate
+TOKEN=$(curl -s -X POST http://localhost:8080/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@acme.com","password":"admin123"}' | jq -r .access_token)
+
+# 3. List Workloads
+./securemesh-cli --url http://localhost:8080 --token $TOKEN workloads list
+
+# 4. List Active Policies
+./securemesh-cli --url http://localhost:8080 --token $TOKEN policies list
+
+# 5. Run Live Zero-Trust Traffic Simulation
+./securemesh-cli --url http://localhost:8080 --token $TOKEN policies simulate <policy-id> \
+  --source "spiffe://prod.acme.securemesh/ns/prod/sa/order-service" \
+  --dest "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service" \
+  --method "POST" \
+  --path "/v1/charges"
+```
+
+---
+
+## Environment Variables Reference
+
+| Variable | Default | Description |
+|---|---|---|
+| `SECUREMESH_ENV` | `staging` | Environment mode: `production`, `staging`, or `development`. |
+| `SECUREMESH_SERVER_PORT` | `8080` | Port for the HTTP/REST control plane listener. |
+| `SECUREMESH_DB_BACKEND` | `postgres` | Persistence store: `postgres` or `memory`. |
+| `SECUREMESH_DB_HOST` | `postgres` | PostgreSQL hostname or IP address. |
+| `SECUREMESH_DB_PORT` | `5432` | PostgreSQL port. |
+| `SECUREMESH_DB_NAME` | `securemesh` | Database name. |
+| `SECUREMESH_DB_USER` | `securemesh_admin` | Database username. |
+| `SECUREMESH_DB_PASSWORD` | - | Database user password. |
+| `SECUREMESH_DB_SSLMODE` | `disable` | PostgreSQL SSL mode: `require`, `verify-full`, or `disable`. |
+| `SECUREMESH_SEED_DEFAULTS` | `true` | Automatically seed demo tenant, admin, and initial policies on fresh startup. |
+| `SECUREMESH_JWT_SECRET` | - | Cryptographic HMAC-SHA256 secret key for signing session tokens (min 32 chars). |
+| `SECUREMESH_LOG_LEVEL` | `info` | Structured logging verbosity: `debug`, `info`, `warn`, `error`. |
+
+---
+
+## Security & Verification Guarantees
+
+1. **Cryptographic Audit Chain**:
+   Every policy mutation, workload attestation, and administrative login is recorded with SHA-256 payload hashing and cryptographic chaining to detect tamper attempts. Integrity can be verified on-demand via `GET /v1/audit-events/verify` or the Web Dashboard.
+2. **Zero-Trust Default Deny**:
+   All communication paths without an explicit `ALLOW` rule are denied by default with detailed explanatory diagnostic logging.
+3. **Strict Peer Verification**:
+   Workloads present X.509 SVIDs over TLS 1.3. SAN URI matchers validate trust domains (`spiffe://prod.acme.securemesh/*`) before traffic is passed to the application.
+4. **Least-Privilege Containerization**:
+   All container images run under non-root service accounts (`UID 10001:10001`) with read-only root filesystems and dropped Linux capabilities.
+
+---
+
+## Testing & Quality Assurance
+
+```bash
+# Run all Go unit and integration tests with race detection
+go test -race -v ./...
+
+# Build and typecheck the frontend
+cd web && npm run build
+
+# Lint Helm charts
+helm lint deployments/helm/securemesh
 ```
