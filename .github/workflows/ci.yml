@@ -20,10 +20,10 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Set up Go 1.24
+      - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.24'
+          go-version-file: 'go.mod'
           cache: true
 
       - name: Verify Go Module Consistency
@@ -36,7 +36,7 @@ jobs:
 
       - name: Execute Full Test Suite (with Race Detection)
         run: |
-          go test -race -v -coverprofile=coverage.out -covermode=atomic ./internal/... ./cmd/...
+          go test -race -v -coverprofile=coverage.out -covermode=atomic ./...
 
       - name: Upload Test Coverage Artifact
         uses: actions/upload-artifact@v4
@@ -72,6 +72,32 @@ jobs:
         with:
           name: web-dist
           path: web/dist
+
+  helm-chart-validation:
+    name: Helm Chart Lint & Template Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: 'v3.17.1'
+
+      - name: Helm Lint
+        run: |
+          helm lint deployments/helm/securemesh
+
+      - name: Helm Template Dry-Run (Default Values)
+        run: |
+          helm template securemesh deployments/helm/securemesh
+
+      - name: Helm Template Dry-Run (With Agent & Ingress Enabled)
+        run: |
+          helm template securemesh deployments/helm/securemesh \
+            --set agent.enabled=true \
+            --set ingress.enabled=true
 
   docker-image-build-matrix:
     name: Container Build & Health Validation
@@ -117,7 +143,7 @@ jobs:
           tags: securemesh/dashboard:latest
 
   compose-smoke-test:
-    name: Docker Compose Integration Smoke Test
+    name: Full-Stack Docker Compose Integration Smoke Test
     runs-on: ubuntu-latest
     needs: [docker-image-build-matrix]
     steps:
@@ -129,13 +155,13 @@ jobs:
 
       - name: Start Services via Docker Compose
         run: |
-          docker compose up -d postgres controlplane
+          docker compose up -d
 
-      - name: Wait for Postgres & Control Plane Healthz/Readyz
+      - name: Wait for Services Health
         run: |
           for i in {1..30}; do
-            if curl -sf http://localhost:8080/healthz && curl -sf http://localhost:8080/readyz; then
-              echo "Control Plane and Postgres verified healthy!"
+            if curl -sf http://localhost:8080/healthz && curl -sf http://localhost:8080/readyz && curl -sf http://localhost:3000/; then
+              echo "Control Plane, Postgres, and Dashboard verified healthy!"
               exit 0
             fi
             echo "Waiting for health probes ($i/30)..."
@@ -144,3 +170,28 @@ jobs:
           echo "Health check timed out"
           docker compose logs
           exit 1
+
+      - name: Test Authentication & Policy Fetch via API
+        run: |
+          echo "Testing login with seeded credentials..."
+          LOGIN_RES=$(curl -s -X POST http://localhost:8080/v1/auth/login \
+            -H "Content-Type: application/json" \
+            -d '{"email":"admin@acme.com","password":"admin123"}')
+          
+          TOKEN=$(echo "$LOGIN_RES" | grep -o '"access_token":"[^"]*' | cut -d'"' -f4)
+          if [ -z "$TOKEN" ]; then
+            echo "Failed to retrieve access token: $LOGIN_RES"
+            docker compose logs controlplane
+            exit 1
+          fi
+          echo "Authentication successful!"
+
+          echo "Verifying policies endpoint with JWT..."
+          POLICIES=$(curl -s -X GET http://localhost:8080/v1/policies \
+            -H "Authorization: Bearer $TOKEN")
+          echo "Policies response: $POLICIES"
+
+      - name: Teardown Services
+        if: always()
+        run: |
+          docker compose down -v
