@@ -3,7 +3,7 @@ package envoy
 import (
 	"testing"
 
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/models"
 )
 
 func TestEnvoyTranslation(t *testing.T) {
@@ -11,8 +11,8 @@ func TestEnvoyTranslation(t *testing.T) {
 
 	rules := []models.PolicyRule{
 		{
-			SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-			DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+			SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+			DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 			Protocol:            "http",
 			Methods:             []string{"POST"},
 			Paths:               []string{"/v1/charges"},
@@ -20,7 +20,7 @@ func TestEnvoyTranslation(t *testing.T) {
 		},
 	}
 
-	bundle, err := translator.Compile("org-123", "env-456", "v1.0.0", "prod.acme.securemesh", rules)
+	bundle, err := translator.Compile("org-123", "env-456", "v1.0.0", "prod.acme.bastioneq", rules)
 	if err != nil {
 		t.Fatalf("Envoy compilation failed: %v", err)
 	}

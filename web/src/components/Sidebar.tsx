@@ -75,7 +75,7 @@ export default function Sidebar({
               <ShieldCheck size={16} className="text-white" />
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-semibold text-white leading-tight truncate">SecureMesh</div>
+              <div className="text-sm font-semibold text-white leading-tight truncate">BastionEQ</div>
               <div className="text-[11px] text-slate-500 truncate">{orgName || 'Loading…'}</div>
             </div>
           </div>

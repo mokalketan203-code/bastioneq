@@ -1,7 +1,7 @@
-# SecureMesh Security Verification & Negative Testing Report
+# BastionEQ Security Verification & Negative Testing Report
 
 ## 1. Overview & Test Methodology
-Every security control in SecureMesh is backed by repeatable automated negative test cases. A security property is never marked as verified unless exercised against deliberate exploitation attempts.
+Every security control in BastionEQ is backed by repeatable automated negative test cases. A security property is never marked as verified unless exercised against deliberate exploitation attempts.
 
 The test suite runs automatically in CI (`go test -race -v ./...` and `npm run build`).
 
@@ -13,7 +13,7 @@ The test suite runs automatically in CI (`go test -race -v ./...` and `npm run b
 |---|---|---|---|---|---|---|---|
 | **SEC-01** | Workload Impersonation (Spoofing) | Protected service `payment-service` with default-deny policy. | Unknown workload `inventory-service` attempts connection without explicit allow rule. | Denied with `DENIED_DEFAULT` / HTTP 403. | Request rejected: `DENIED_DEFAULT`. | **PASS** | `simulator.go`, `TestSimulatorZeroTrustDefaultDeny` |
 | **SEC-02** | Unauthorized Path Access | Workload `order-service` permitted for `POST /v1/charges`. | `order-service` attempts to invoke `GET /v1/admin/keys`. | Rejected: path not explicitly authorized. | Blocked by default-deny rule evaluation. | **PASS** | `simulator.go`, `TestSimulatorZeroTrustDefaultDeny` |
-| **SEC-03** | Trust Domain Spoofing | Environment trust domain is `prod.fintech.securemesh`. | Attacker attempts to register workload with `spiffe://malicious.trustdomain/...`. | API rejects registration with HTTP 400 Bad Request. | HTTP 400 `INVALID_SPIFFE_ID` returned. | **PASS** | `workloads.go`, `TestWorkloadAndPolicyLifecycle` |
+| **SEC-03** | Trust Domain Spoofing | Environment trust domain is `prod.fintech.bastioneq`. | Attacker attempts to register workload with `spiffe://malicious.trustdomain/...`. | API rejects registration with HTTP 400 Bad Request. | HTTP 400 `INVALID_SPIFFE_ID` returned. | **PASS** | `workloads.go`, `TestWorkloadAndPolicyLifecycle` |
 | **SEC-04** | Policy Tampering (Contradiction) | Policy engine active. | Submitting policy draft containing contradictory `ALLOW` and `DENY` rules for identical endpoints. | Validation rejects policy before deployment. | HTTP 400 `POLICY_VALIDATION_FAILED` returned. | **PASS** | `validator.go`, `TestPolicyValidationAndConflictDetection` |
 | **SEC-05** | Cross-Tenant Data Access (IDOR) | Tenant A and Tenant B both exist in database. | User A (Org A) attempts `GET /v1/organizations/{org_b_id}`. | Blocked: returns HTTP 404 (or 403). | HTTP 404 `NOT_FOUND` returned; Tenant B data hidden. | **PASS** | `organizations.go`, `TestOrganizationLifecycleAndCrossTenantIsolation` |
 | **SEC-06** | Cross-Tenant Environment Access | User A belongs to Org A. | User A attempts `POST /v1/environments` with `organization_id = Org B`. | HTTP 403 Forbidden. | Blocked: `FORBIDDEN` returned. | **PASS** | `environments.go`, `TestEnvironmentAuthorizationAndRBAC` |
@@ -48,7 +48,7 @@ Output:
 --- PASS: TestWorkloadAndPolicyLifecycle (0.00s)
 === RUN   TestAuditLogGeneration
 --- PASS: TestAuditLogGeneration (0.00s)
-PASS ok  github.com/securemesh/securemesh/internal/api
+PASS ok  github.com/bastioneq/bastioneq/internal/api
 === RUN   TestDefaultConfig
 --- PASS: TestDefaultConfig (0.00s)
 === RUN   TestConfigValidation_ProductionSecurity
@@ -59,30 +59,30 @@ PASS ok  github.com/securemesh/securemesh/internal/api
 --- PASS: TestLoadFromEnv (0.00s)
 === RUN   TestConfigStringMasksSecrets
 --- PASS: TestConfigStringMasksSecrets (0.00s)
-PASS ok  github.com/securemesh/securemesh/internal/config
+PASS ok  github.com/bastioneq/bastioneq/internal/config
 === RUN   TestEnvoyTranslation
 --- PASS: TestEnvoyTranslation (0.00s)
-PASS ok  github.com/securemesh/securemesh/internal/envoy
+PASS ok  github.com/bastioneq/bastioneq/internal/envoy
 === RUN   TestPolicyValidationAndConflictDetection
 --- PASS: TestPolicyValidationAndConflictDetection (0.00s)
 === RUN   TestSimulatorZeroTrustDefaultDeny
 --- PASS: TestSimulatorZeroTrustDefaultDeny (0.00s)
-PASS ok  github.com/securemesh/securemesh/internal/policy
+PASS ok  github.com/bastioneq/bastioneq/internal/policy
 === RUN   TestParseValidSPIFFEID
 --- PASS: TestParseValidSPIFFEID (0.00s)
 === RUN   TestParseInvalidSPIFFEIDs
 --- PASS: TestParseInvalidSPIFFEIDs (0.00s)
 === RUN   TestValidateAgainstTrustDomain
 --- PASS: TestValidateAgainstTrustDomain (0.00s)
-PASS ok  github.com/securemesh/securemesh/internal/spiffe
+PASS ok  github.com/bastioneq/bastioneq/internal/spiffe
 === RUN   TestLoggerRedactsSecrets
 --- PASS: TestLoggerRedactsSecrets (0.00s)
 === RUN   TestLoggerLogLevelFiltering
 --- PASS: TestLoggerLogLevelFiltering (0.00s)
-PASS ok  github.com/securemesh/securemesh/internal/telemetry
+PASS ok  github.com/bastioneq/bastioneq/internal/telemetry
 === RUN   TestLicenseCryptographicVerification
 --- PASS: TestLicenseCryptographicVerification (0.00s)
 === RUN   TestQuotaEnforcement
 --- PASS: TestQuotaEnforcement (0.00s)
-PASS ok  github.com/securemesh/securemesh/internal/licensing
+PASS ok  github.com/bastioneq/bastioneq/internal/licensing
 ```

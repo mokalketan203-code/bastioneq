@@ -31,7 +31,7 @@ func ValidateTrustDomain(td string) error {
 		return errors.New("trust domain must be strictly lowercase")
 	}
 	if !trustDomainRegex.MatchString(td) {
-		return errors.New("trust domain must be a valid DNS hostname (e.g. prod.acme.securemesh)")
+		return errors.New("trust domain must be a valid DNS hostname (e.g. prod.acme.bastioneq)")
 	}
 	return nil
 }

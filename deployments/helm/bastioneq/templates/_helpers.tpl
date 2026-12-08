@@ -1,8 +1,8 @@
-{{- define "securemesh.name" -}}
+{{- define "bastioneq.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
-{{- define "securemesh.fullname" -}}
+{{- define "bastioneq.fullname" -}}
 {{- if .Values.fullnameOverride }}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
 {{- else }}

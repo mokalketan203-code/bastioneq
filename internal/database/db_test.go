@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/models"
 )
 
 func TestMemoryStore_SeedDefaultsIdempotency(t *testing.T) {
@@ -89,7 +89,7 @@ func TestMemoryStore_CrossTenantIsolation(t *testing.T) {
 		ID:             "env-beta-dev",
 		OrganizationID: orgB.ID,
 		Name:           "beta-dev",
-		TrustDomain:    "dev.beta.securemesh",
+		TrustDomain:    "dev.beta.bastioneq",
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
@@ -102,7 +102,7 @@ func TestMemoryStore_CrossTenantIsolation(t *testing.T) {
 		OrganizationID: orgB.ID,
 		EnvironmentID:  envB.ID,
 		Name:           "auth-service",
-		SPIFFEID:       "spiffe://dev.beta.securemesh/ns/dev/sa/auth-service",
+		SPIFFEID:       "spiffe://dev.beta.bastioneq/ns/dev/sa/auth-service",
 		Status:         "active",
 		CreatedAt:      now,
 		UpdatedAt:      now,

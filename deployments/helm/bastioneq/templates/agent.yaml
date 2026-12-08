@@ -2,19 +2,19 @@
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
-  name: {{ include "securemesh.fullname" . }}-agent
+  name: {{ include "bastioneq.fullname" . }}-agent
   labels:
-    app.kubernetes.io/name: {{ include "securemesh.name" . }}-agent
+    app.kubernetes.io/name: {{ include "bastioneq.name" . }}-agent
     app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   selector:
     matchLabels:
-      app.kubernetes.io/name: {{ include "securemesh.name" . }}-agent
+      app.kubernetes.io/name: {{ include "bastioneq.name" . }}-agent
       app.kubernetes.io/instance: {{ .Release.Name }}
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: {{ include "securemesh.name" . }}-agent
+        app.kubernetes.io/name: {{ include "bastioneq.name" . }}-agent
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       securityContext:
@@ -27,18 +27,18 @@ spec:
           image: "{{ .Values.agent.image.repository }}:{{ .Values.agent.image.tag }}"
           imagePullPolicy: {{ .Values.agent.image.pullPolicy }}
           env:
-            - name: SECUREMESH_AGENT_NODE_ID
+            - name: BASTIONEQ_AGENT_NODE_ID
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
-            - name: SECUREMESH_CONTROLPLANE_URL
-              value: "http://{{ include "securemesh.fullname" . }}-controlplane:{{ .Values.controlplane.service.port }}"
-            - name: SECUREMESH_AGENT_TOKEN
+            - name: BASTIONEQ_CONTROLPLANE_URL
+              value: "http://{{ include "bastioneq.fullname" . }}-controlplane:{{ .Values.controlplane.service.port }}"
+            - name: BASTIONEQ_AGENT_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "securemesh.fullname" . }}-secret
+                  name: {{ include "bastioneq.fullname" . }}-secret
                   key: jwt-secret
-            - name: SECUREMESH_ENVOY_CONFIG_PATH
+            - name: BASTIONEQ_ENVOY_CONFIG_PATH
               value: "/etc/envoy/bootstrap.yaml"
           volumeMounts:
             - name: envoy-config

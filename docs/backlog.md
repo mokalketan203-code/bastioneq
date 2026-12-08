@@ -1,7 +1,7 @@
-# SecureMesh Prioritized Implementation Backlog & Delivery Plan
+# BastionEQ Prioritized Implementation Backlog & Delivery Plan
 
 ## 1. Overview & Phased Roadmap
-The SecureMesh implementation is sequenced into 10 structured milestones designed to deliver verifiable security value early through an end-to-end vertical slice, followed by breadth, operations, commercial capabilities, and hardening.
+The BastionEQ implementation is sequenced into 10 structured milestones designed to deliver verifiable security value early through an end-to-end vertical slice, followed by breadth, operations, commercial capabilities, and hardening.
 
 ---
 

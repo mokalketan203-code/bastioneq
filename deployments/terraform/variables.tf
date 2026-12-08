@@ -44,7 +44,7 @@ variable "db_master_password" {
 
 variable "ecr_repository_url" {
   type        = string
-  description = "Container repository URL for securemesh-controlplane"
+  description = "Container repository URL for bastioneq-controlplane"
 }
 
 variable "app_version" {

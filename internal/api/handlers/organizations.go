@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/api/middleware"
-	"github.com/securemesh/securemesh/internal/auth"
-	"github.com/securemesh/securemesh/internal/database"
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/api/middleware"
+	"github.com/bastioneq/bastioneq/internal/auth"
+	"github.com/bastioneq/bastioneq/internal/database"
+	"github.com/bastioneq/bastioneq/internal/models"
 )
 
 var slugRegex = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
@@ -541,7 +541,7 @@ func (h *OrganizationHandler) GetInvitationByToken(w http.ResponseWriter, r *htt
 	}
 
 	org, _ := h.store.GetOrganization(r.Context(), inv.OrganizationID)
-	orgName := "SecureMesh Organization"
+	orgName := "BastionEQ Organization"
 	if org != nil {
 		orgName = org.Name
 	}

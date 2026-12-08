@@ -1,4 +1,4 @@
-# SecureMesh Incident Response & Emergency Operations
+# BastionEQ Incident Response & Emergency Operations
 
 ## 1. Triage & Incident Classification
 - **SEV-1 (Critical Security Breach)**: Active compromise of SPIFFE signing keys, cross-tenant data leak, or control plane root access. Response SLA: Immediate page, 15-minute response.
@@ -10,16 +10,16 @@
 ## 2. Emergency Workload Revocation Workflow
 If a workload container is compromised (e.g. via Remote Code Execution vulnerability):
 
-1. **Immediate Policy Revocation via SecureMesh API**:
+1. **Immediate Policy Revocation via BastionEQ API**:
    ```bash
-   curl -X POST https://api.securemesh.internal/v1/policies \
+   curl -X POST https://api.bastioneq.internal/v1/policies \
      -H "Authorization: Bearer ${SEC_ADMIN_TOKEN}" \
      -d '{
        "environment_id": "env-prod-1",
        "name": "emergency-isolate-compromised-service",
        "rules": [
          {
-           "source_spiffe_id": "spiffe://prod.acme.securemesh/ns/prod/sa/compromised-app",
+           "source_spiffe_id": "spiffe://prod.acme.bastioneq/ns/prod/sa/compromised-app",
            "destination_spiffe_id": "*",
            "action": "DENY"
          }

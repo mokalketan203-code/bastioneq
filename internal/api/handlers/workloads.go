@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/securemesh/securemesh/internal/api/middleware"
-	"github.com/securemesh/securemesh/internal/database"
-	"github.com/securemesh/securemesh/internal/licensing"
-	"github.com/securemesh/securemesh/internal/models"
-	"github.com/securemesh/securemesh/internal/spiffe"
+	"github.com/bastioneq/bastioneq/internal/api/middleware"
+	"github.com/bastioneq/bastioneq/internal/database"
+	"github.com/bastioneq/bastioneq/internal/licensing"
+	"github.com/bastioneq/bastioneq/internal/models"
+	"github.com/bastioneq/bastioneq/internal/spiffe"
 )
 
 type WorkloadHandler struct {

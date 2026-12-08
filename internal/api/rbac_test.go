@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/auth"
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/auth"
+	"github.com/bastioneq/bastioneq/internal/models"
 )
 
 func TestRBAC_ListRoles(t *testing.T) {
@@ -74,7 +74,7 @@ func TestRBAC_SeparationOfDuties_SecurityAdmin(t *testing.T) {
 	wldPayload := []byte(fmt.Sprintf(`{
 		"environment_id": "%s",
 		"name": "cart-service",
-		"spiffe_id": "spiffe://prod.acme.securemesh/ns/prod/sa/cart-service"
+		"spiffe_id": "spiffe://prod.acme.bastioneq/ns/prod/sa/cart-service"
 	}`, envID))
 	req := httptest.NewRequest(http.MethodPost, "/v1/workloads", bytes.NewReader(wldPayload))
 	req.Header.Set("Authorization", "Bearer "+secAdminToken)
@@ -92,8 +92,8 @@ func TestRBAC_SeparationOfDuties_SecurityAdmin(t *testing.T) {
 		"description": "Rules for cart service to payment gateway",
 		"rules": [
 			{
-				"source_spiffe_id": "spiffe://prod.acme.securemesh/ns/prod/sa/cart-service",
-				"destination_spiffe_id": "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+				"source_spiffe_id": "spiffe://prod.acme.bastioneq/ns/prod/sa/cart-service",
+				"destination_spiffe_id": "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 				"protocol": "http",
 				"methods": ["POST"],
 				"paths": ["/v1/charge"],
@@ -117,8 +117,8 @@ func TestRBAC_SeparationOfDuties_SecurityAdmin(t *testing.T) {
 
 	// 3. Security Admin CAN simulate policies (PermPolicyRead)
 	simPayload := []byte(`{
-		"source_spiffe_id": "spiffe://prod.acme.securemesh/ns/prod/sa/cart-service",
-		"destination_spiffe_id": "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+		"source_spiffe_id": "spiffe://prod.acme.bastioneq/ns/prod/sa/cart-service",
+		"destination_spiffe_id": "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 		"protocol": "http",
 		"method": "POST",
 		"path": "/v1/charge"
@@ -185,7 +185,7 @@ func TestRBAC_SeparationOfDuties_PolicyApprover(t *testing.T) {
 	wldPayload := []byte(fmt.Sprintf(`{
 		"environment_id": "%s",
 		"name": "unauthorized-workload",
-		"spiffe_id": "spiffe://prod.acme.securemesh/ns/prod/sa/unauth"
+		"spiffe_id": "spiffe://prod.acme.bastioneq/ns/prod/sa/unauth"
 	}`, envID))
 	req = httptest.NewRequest(http.MethodPost, "/v1/workloads", bytes.NewReader(wldPayload))
 	req.Header.Set("Authorization", "Bearer "+approverToken)
@@ -206,8 +206,8 @@ func TestRBAC_SeparationOfDuties_PolicyApprover(t *testing.T) {
 		CurrentVersion: 1,
 		Rules: []models.PolicyRule{
 			{
-				SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-				DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+				SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+				DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 				Protocol:            "http",
 				Methods:             []string{"POST"},
 				Paths:               []string{"/v1/charge"},

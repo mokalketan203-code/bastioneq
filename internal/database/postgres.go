@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/lib/pq"
-	"github.com/securemesh/securemesh/internal/config"
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/config"
+	"github.com/bastioneq/bastioneq/internal/models"
 )
 
 // PostgresStore implements the Store interface using PostgreSQL with parameterized queries,
@@ -356,7 +356,7 @@ func (s *PostgresStore) SeedDefaults(ctx context.Context) error {
 		ID:             "env-prod-1",
 		OrganizationID: org.ID,
 		Name:           "production-aws",
-		TrustDomain:    "prod.acme.securemesh",
+		TrustDomain:    "prod.acme.bastioneq",
 		Description:    "Primary production hybrid cloud environment",
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -370,7 +370,7 @@ func (s *PostgresStore) SeedDefaults(ctx context.Context) error {
 		OrganizationID:      org.ID,
 		EnvironmentID:       env.ID,
 		Name:                "order-service",
-		SPIFFEID:            "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
+		SPIFFEID:            "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
 		Status:              "active",
 		ActiveConfigVersion: "v1.0",
 		CreatedAt:           now,
@@ -381,7 +381,7 @@ func (s *PostgresStore) SeedDefaults(ctx context.Context) error {
 		OrganizationID:      org.ID,
 		EnvironmentID:       env.ID,
 		Name:                "payment-service",
-		SPIFFEID:            "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+		SPIFFEID:            "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 		Status:              "active",
 		ActiveConfigVersion: "v1.0",
 		CreatedAt:           now,
@@ -404,8 +404,8 @@ func (s *PostgresStore) SeedDefaults(ctx context.Context) error {
 		CurrentVersion: 1,
 		Rules: []models.PolicyRule{
 			{
-				SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-				DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+				SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+				DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 				Protocol:            "http",
 				Methods:             []string{"POST", "GET"},
 				Paths:               []string{"/v1/charges", "/v1/refunds"},
@@ -424,8 +424,8 @@ func (s *PostgresStore) SeedDefaults(ctx context.Context) error {
 		Timestamp:           now,
 		OrganizationID:      org.ID,
 		EnvironmentID:       env.ID,
-		SourceIdentity:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-		DestinationIdentity: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+		SourceIdentity:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+		DestinationIdentity: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 		Protocol:            "http",
 		Method:              "POST",
 		Path:                "/v1/charges",
@@ -1670,7 +1670,7 @@ func normalizeUUID(id string) string {
 		return fmt.Sprintf("%s-%s-%s-%s-%s", id[0:8], id[8:12], id[12:16], id[16:20], id[20:32])
 	}
 	// Deterministic namespace mapping for alphanumeric IDs
-	h := sha256.Sum256([]byte("securemesh-uuid-ns:" + id))
+	h := sha256.Sum256([]byte("bastioneq-uuid-ns:" + id))
 	b := h[:16]
 	b[6] = (b[6] & 0x0f) | 0x50 // version 5
 	b[8] = (b[8] & 0x3f) | 0x80 // variant

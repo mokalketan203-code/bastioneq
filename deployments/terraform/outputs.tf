@@ -1,6 +1,6 @@
 output "kms_key_arn" {
-  value       = aws_kms_key.securemesh.arn
-  description = "ARN of the SecureMesh KMS Customer Master Key"
+  value       = aws_kms_key.bastioneq.arn
+  description = "ARN of the BastionEQ KMS Customer Master Key"
 }
 
 output "audit_s3_bucket" {
@@ -14,6 +14,6 @@ output "database_endpoint" {
 }
 
 output "ecs_cluster_name" {
-  value       = aws_ecs_cluster.securemesh.name
+  value       = aws_ecs_cluster.bastioneq.name
   description = "Name of the ECS Fargate cluster"
 }

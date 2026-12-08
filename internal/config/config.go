@@ -3,13 +3,14 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// Config represents the complete runtime configuration for SecureMesh Control Plane.
+// Config represents the complete runtime configuration for BastionEQ Control Plane.
 type Config struct {
 	Environment string          `json:"environment"`
 	Server      ServerConfig    `json:"server"`
@@ -89,7 +90,7 @@ func DefaultConfig() *Config {
 			Port:            5432,
 			User:            "postgres",
 			Password:        "",
-			DBName:          "securemesh",
+			DBName:          "bastioneq",
 			SSLMode:         "disable",
 			MaxOpenConns:    25,
 			MaxIdleConns:    10,
@@ -97,7 +98,7 @@ func DefaultConfig() *Config {
 		},
 		Security: SecurityConfig{
 			JWTSecret:            "insecure-dev-secret-change-in-production-32chars",
-			TokenIssuer:          "securemesh-controlplane",
+			TokenIssuer:          "bastioneq-controlplane",
 			MaxPolicyStaleness:   24 * time.Hour,
 			AuditTamperDetection: true,
 		},
@@ -112,55 +113,93 @@ func DefaultConfig() *Config {
 func LoadFromEnv() (*Config, error) {
 	cfg := DefaultConfig()
 
-	if env := os.Getenv("SECUREMESH_ENV"); env != "" {
+	if env := os.Getenv("BASTIONEQ_ENV"); env != "" {
 		cfg.Environment = strings.ToLower(env)
 	}
 
-	if backend := os.Getenv("SECUREMESH_STORAGE_BACKEND"); backend != "" {
+	if backend := os.Getenv("BASTIONEQ_STORAGE_BACKEND"); backend != "" {
 		cfg.Database.Backend = strings.ToLower(backend)
-	} else if backend := os.Getenv("SECUREMESH_DB_BACKEND"); backend != "" {
+	} else if backend := os.Getenv("BASTIONEQ_DB_BACKEND"); backend != "" {
 		cfg.Database.Backend = strings.ToLower(backend)
 	} else if cfg.Environment == "production" {
 		cfg.Database.Backend = "postgres"
 	}
 
-	if host := os.Getenv("SECUREMESH_SERVER_HOST"); host != "" {
+	if host := os.Getenv("BASTIONEQ_SERVER_HOST"); host != "" {
 		cfg.Server.Host = host
 	}
-	if portStr := os.Getenv("SECUREMESH_SERVER_PORT"); portStr != "" {
+	if portStr := os.Getenv("BASTIONEQ_SERVER_PORT"); portStr != "" {
+		if p, err := strconv.Atoi(portStr); err == nil {
+			cfg.Server.Port = p
+		}
+	} else if portStr := os.Getenv("PORT"); portStr != "" {
 		if p, err := strconv.Atoi(portStr); err == nil {
 			cfg.Server.Port = p
 		}
 	}
 
-	if dbHost := os.Getenv("SECUREMESH_DB_HOST"); dbHost != "" {
+	dbURL := os.Getenv("BASTIONEQ_DATABASE_URL")
+	if dbURL == "" {
+		dbURL = os.Getenv("DATABASE_URL")
+	}
+	if dbURL != "" {
+		if u, err := url.Parse(dbURL); err == nil && (u.Scheme == "postgres" || u.Scheme == "postgresql") {
+			if cfg.Database.Backend == "memory" {
+				cfg.Database.Backend = "postgres"
+			}
+			if h := u.Hostname(); h != "" {
+				cfg.Database.Host = h
+			}
+			if ps := u.Port(); ps != "" {
+				if p, err := strconv.Atoi(ps); err == nil {
+					cfg.Database.Port = p
+				}
+			}
+			if u.User != nil {
+				if usr := u.User.Username(); usr != "" {
+					cfg.Database.User = usr
+				}
+				if pwd, ok := u.User.Password(); ok {
+					cfg.Database.Password = pwd
+				}
+			}
+			if dbn := strings.TrimPrefix(u.Path, "/"); dbn != "" {
+				cfg.Database.DBName = dbn
+			}
+			if sslm := u.Query().Get("sslmode"); sslm != "" {
+				cfg.Database.SSLMode = sslm
+			}
+		}
+	}
+
+	if dbHost := os.Getenv("BASTIONEQ_DB_HOST"); dbHost != "" {
 		cfg.Database.Host = dbHost
 	}
-	if dbPortStr := os.Getenv("SECUREMESH_DB_PORT"); dbPortStr != "" {
+	if dbPortStr := os.Getenv("BASTIONEQ_DB_PORT"); dbPortStr != "" {
 		if p, err := strconv.Atoi(dbPortStr); err == nil {
 			cfg.Database.Port = p
 		}
 	}
-	if dbUser := os.Getenv("SECUREMESH_DB_USER"); dbUser != "" {
+	if dbUser := os.Getenv("BASTIONEQ_DB_USER"); dbUser != "" {
 		cfg.Database.User = dbUser
 	}
-	if dbPass := os.Getenv("SECUREMESH_DB_PASSWORD"); dbPass != "" {
+	if dbPass := os.Getenv("BASTIONEQ_DB_PASSWORD"); dbPass != "" {
 		cfg.Database.Password = dbPass
 	}
-	if dbName := os.Getenv("SECUREMESH_DB_NAME"); dbName != "" {
+	if dbName := os.Getenv("BASTIONEQ_DB_NAME"); dbName != "" {
 		cfg.Database.DBName = dbName
 	}
-	if sslMode := os.Getenv("SECUREMESH_DB_SSLMODE"); sslMode != "" {
+	if sslMode := os.Getenv("BASTIONEQ_DB_SSLMODE"); sslMode != "" {
 		cfg.Database.SSLMode = sslMode
 	}
 
-	if jwtSecret := os.Getenv("SECUREMESH_JWT_SECRET"); jwtSecret != "" {
+	if jwtSecret := os.Getenv("BASTIONEQ_JWT_SECRET"); jwtSecret != "" {
 		cfg.Security.JWTSecret = jwtSecret
 	}
-	if jwtIssuer := os.Getenv("SECUREMESH_JWT_ISSUER"); jwtIssuer != "" {
+	if jwtIssuer := os.Getenv("BASTIONEQ_JWT_ISSUER"); jwtIssuer != "" {
 		cfg.Security.TokenIssuer = jwtIssuer
 	}
-	if corsEnv := os.Getenv("SECUREMESH_CORS_ALLOWED_ORIGINS"); corsEnv != "" {
+	if corsEnv := os.Getenv("BASTIONEQ_CORS_ALLOWED_ORIGINS"); corsEnv != "" {
 		for _, o := range strings.Split(corsEnv, ",") {
 			trimmed := strings.TrimSpace(o)
 			if trimmed != "" {
@@ -169,7 +208,7 @@ func LoadFromEnv() (*Config, error) {
 		}
 	}
 
-	if logLevel := os.Getenv("SECUREMESH_LOG_LEVEL"); logLevel != "" {
+	if logLevel := os.Getenv("BASTIONEQ_LOG_LEVEL"); logLevel != "" {
 		cfg.Telemetry.LogLevel = strings.ToLower(logLevel)
 	}
 
@@ -208,7 +247,7 @@ func (c *Config) Validate() error {
 
 	if c.Environment == "production" {
 		if len(c.Security.JWTSecret) < 32 {
-			return errors.New("in production, SECUREMESH_JWT_SECRET must be at least 32 characters long")
+			return errors.New("in production, BASTIONEQ_JWT_SECRET must be at least 32 characters long")
 		}
 		if c.Security.JWTSecret == "insecure-dev-secret-change-in-production-32chars" {
 			return errors.New("default insecure development JWT secret cannot be used in production")

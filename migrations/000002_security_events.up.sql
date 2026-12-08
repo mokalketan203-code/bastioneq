@@ -1,4 +1,4 @@
--- SecureMesh Migration 000002: Security Events Telemetry Table
+-- BastionEQ Migration 000002: Security Events Telemetry Table
 -- Records data-plane authorization decisions, mTLS attestation results, and security alerts.
 
 CREATE TABLE IF NOT EXISTS security_events (

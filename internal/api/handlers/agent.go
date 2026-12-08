@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/agent"
-	"github.com/securemesh/securemesh/internal/api/middleware"
-	"github.com/securemesh/securemesh/internal/database"
-	"github.com/securemesh/securemesh/internal/envoy"
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/agent"
+	"github.com/bastioneq/bastioneq/internal/api/middleware"
+	"github.com/bastioneq/bastioneq/internal/database"
+	"github.com/bastioneq/bastioneq/internal/envoy"
+	"github.com/bastioneq/bastioneq/internal/models"
 )
 
 // AgentHandler processes requests from workload node agents.
@@ -167,7 +167,7 @@ func (h *AgentHandler) GetConfig(w http.ResponseWriter, r *http.Request, workloa
 
 	bundleJSON, _ := json.Marshal(bundle)
 
-	bootstrapYAML := fmt.Sprintf(`# SecureMesh Envoy Bootstrap Configuration
+	bootstrapYAML := fmt.Sprintf(`# BastionEQ Envoy Bootstrap Configuration
 # Workload: %s (%s)
 # Config Version: %s
 # Hash: %s

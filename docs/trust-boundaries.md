@@ -1,7 +1,7 @@
-# SecureMesh Trust Boundaries & Security Architecture
+# BastionEQ Trust Boundaries & Security Architecture
 
 ## 1. Overview
-SecureMesh establishes well-defined trust boundaries across the control plane, customer connectors, data-plane proxies, and application workloads. No component inside a private network or container namespace is inherently trusted.
+BastionEQ establishes well-defined trust boundaries across the control plane, customer connectors, data-plane proxies, and application workloads. No component inside a private network or container namespace is inherently trusted.
 
 ```mermaid
 flowchart TD
@@ -11,7 +11,7 @@ flowchart TD
     end
 
     subgraph TB1["Boundary 1: Control Plane Host & Orchestration"]
-        API["SecureMesh API Server"]
+        API["BastionEQ API Server"]
         AuthZ["RBAC & Tenant Policy Enforcer"]
         PolicyCompiler["Policy Engine"]
         AuditWorker["Audit Logger"]
@@ -23,7 +23,7 @@ flowchart TD
     end
 
     subgraph TB3["Boundary 3: Control-to-Connector Outbound Edge"]
-        Connector["SecureMesh Connector\n(Customer Infrastructure)"]
+        Connector["BastionEQ Connector\n(Customer Infrastructure)"]
     end
 
     subgraph TB4["Boundary 4: Workload Data Plane (Pod / VM)"]
@@ -54,7 +54,7 @@ flowchart TD
 
 ### Trust Boundary 0: External Clients $\rightarrow$ Public Management API
 - **Untrusted Side**: Web browsers, third-party CI/CD systems, user workstations, open Internet.
-- **Trusted Side**: SecureMesh Ingress, WAF, and API Gateway.
+- **Trusted Side**: BastionEQ Ingress, WAF, and API Gateway.
 - **Enforcement Mechanisms**:
   - TLS 1.3 encryption with strict cipher suites.
   - AWS WAF rate-limiting, geo-blocking, and OWASP Top 10 rule group inspection.
@@ -80,7 +80,7 @@ flowchart TD
 
 ### Trust Boundary 3: Control Plane $\rightarrow$ Customer Connector (Hybrid Edge)
 - **Untrusted Side**: Customer on-premises or public cloud cluster network.
-- **Trusted Side**: Central SecureMesh Control Plane.
+- **Trusted Side**: Central BastionEQ Control Plane.
 - **Enforcement Mechanisms**:
   - **Outbound-only connection**: Connectors initiate long-lived TLS connections out to the control plane; the control plane never requires inbound ports into customer VPCs.
   - Connector registration via cryptographically signed single-use bootstrap tokens.

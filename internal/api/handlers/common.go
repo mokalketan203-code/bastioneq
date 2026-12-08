@@ -5,7 +5,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/securemesh/securemesh/internal/api/middleware"
+	"github.com/bastioneq/bastioneq/internal/api/middleware"
 )
 
 // StandardError represents consistent JSON error payloads across all APIs.

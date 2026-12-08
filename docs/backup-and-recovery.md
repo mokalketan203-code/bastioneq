@@ -1,4 +1,4 @@
-# SecureMesh Backup & Disaster Recovery Architecture
+# BastionEQ Backup & Disaster Recovery Architecture
 
 ## 1. Recovery Objectives
 - **Recovery Point Objective (RPO)**: $< 5$ minutes (via PostgreSQL Write-Ahead Log WAL archiving).
@@ -17,23 +17,23 @@ Automated cron execution using `pg_dump` with gzip compression and SHA-256 integ
 #!/usr/bin/env bash
 set -euo pipefail
 
-BACKUP_DIR="/var/backups/securemesh"
+BACKUP_DIR="/var/backups/bastioneq"
 TIMESTAMP=$(date -u +"%Y%m%d_%H%M%SZ")
-BACKUP_FILE="${BACKUP_DIR}/securemesh_${TIMESTAMP}.sql.gz"
+BACKUP_FILE="${BACKUP_DIR}/bastioneq_${TIMESTAMP}.sql.gz"
 
 mkdir -p "${BACKUP_DIR}"
-pg_dump -h "${DB_HOST}" -U "${DB_USER}" -d securemesh | gzip -9 > "${BACKUP_FILE}"
+pg_dump -h "${DB_HOST}" -U "${DB_USER}" -d bastioneq | gzip -9 > "${BACKUP_FILE}"
 sha256sum "${BACKUP_FILE}" > "${BACKUP_FILE}.sha256"
 
 # Encrypt backup with GPG/KMS
-gpg --batch --yes --encrypt --recipient ops@securemesh.internal "${BACKUP_FILE}"
+gpg --batch --yes --encrypt --recipient ops@bastioneq.internal "${BACKUP_FILE}"
 rm -f "${BACKUP_FILE}"
 ```
 
 ---
 
 ## 3. Data-Plane Offline Survival During Complete Database Outage
-A cornerstone architectural guarantee of SecureMesh is **data-plane decoupling**:
+A cornerstone architectural guarantee of BastionEQ is **data-plane decoupling**:
 - Envoy sidecars cache the last-known-good compiled configuration bundle.
 - In the event of a catastrophic control plane or database failure, **running microservices continue communicating without packet loss or authorization disruption**.
 - Envoy preserves policy rules up to `MaxPolicyStaleness` (default 24 hours), maintaining zero-trust mTLS validation and RBAC enforcement offline.

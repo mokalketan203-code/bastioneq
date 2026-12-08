@@ -2,20 +2,20 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "securemesh.fullname" . }}-dashboard
+  name: {{ include "bastioneq.fullname" . }}-dashboard
   labels:
-    app.kubernetes.io/name: {{ include "securemesh.name" . }}-dashboard
+    app.kubernetes.io/name: {{ include "bastioneq.name" . }}-dashboard
     app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   replicas: {{ .Values.dashboard.replicaCount }}
   selector:
     matchLabels:
-      app.kubernetes.io/name: {{ include "securemesh.name" . }}-dashboard
+      app.kubernetes.io/name: {{ include "bastioneq.name" . }}-dashboard
       app.kubernetes.io/instance: {{ .Release.Name }}
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: {{ include "securemesh.name" . }}-dashboard
+        app.kubernetes.io/name: {{ include "bastioneq.name" . }}-dashboard
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       containers:
@@ -43,9 +43,9 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "securemesh.fullname" . }}-dashboard
+  name: {{ include "bastioneq.fullname" . }}-dashboard
   labels:
-    app.kubernetes.io/name: {{ include "securemesh.name" . }}-dashboard
+    app.kubernetes.io/name: {{ include "bastioneq.name" . }}-dashboard
 spec:
   type: {{ .Values.dashboard.service.type }}
   ports:
@@ -53,6 +53,6 @@ spec:
       targetPort: http
       name: http
   selector:
-    app.kubernetes.io/name: {{ include "securemesh.name" . }}-dashboard
+    app.kubernetes.io/name: {{ include "bastioneq.name" . }}-dashboard
     app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}

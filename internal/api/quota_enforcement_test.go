@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/models"
 )
 
 func TestAPI_QuotaEnforcement_Environments(t *testing.T) {
@@ -32,7 +32,7 @@ func TestAPI_QuotaEnforcement_Environments(t *testing.T) {
 	createPayload := []byte(fmt.Sprintf(`{
 		"organization_id": "%s",
 		"name": "staging-env",
-		"trust_domain": "staging.acme.securemesh"
+		"trust_domain": "staging.acme.bastioneq"
 	}`, orgID))
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/environments", bytes.NewReader(createPayload))
@@ -48,7 +48,7 @@ func TestAPI_QuotaEnforcement_Environments(t *testing.T) {
 	createPayload3 := []byte(fmt.Sprintf(`{
 		"organization_id": "%s",
 		"name": "dev-env",
-		"trust_domain": "dev.acme.securemesh"
+		"trust_domain": "dev.acme.bastioneq"
 	}`, orgID))
 
 	req3 := httptest.NewRequest(http.MethodPost, "/v1/environments", bytes.NewReader(createPayload3))
@@ -100,7 +100,7 @@ func TestAPI_QuotaEnforcement_Workloads(t *testing.T) {
 		payload := []byte(fmt.Sprintf(`{
 			"environment_id": "env-prod-1",
 			"name": "workload-%d",
-			"spiffe_id": "spiffe://prod.acme.securemesh/ns/default/sa/workload-%d"
+			"spiffe_id": "spiffe://prod.acme.bastioneq/ns/default/sa/workload-%d"
 		}`, i, i))
 
 		req := httptest.NewRequest(http.MethodPost, "/v1/workloads", bytes.NewReader(payload))
@@ -117,7 +117,7 @@ func TestAPI_QuotaEnforcement_Workloads(t *testing.T) {
 	failPayload := []byte(`{
 		"environment_id": "env-prod-1",
 		"name": "workload-21",
-		"spiffe_id": "spiffe://prod.acme.securemesh/ns/default/sa/workload-21"
+		"spiffe_id": "spiffe://prod.acme.bastioneq/ns/default/sa/workload-21"
 	}`)
 	reqFail := httptest.NewRequest(http.MethodPost, "/v1/workloads", bytes.NewReader(failPayload))
 	reqFail.Header.Set("Authorization", "Bearer "+token)
@@ -191,8 +191,8 @@ func TestAPI_QuotaEnforcement_Policies(t *testing.T) {
 			"name": "policy-rule-%d",
 			"rules": [
 				{
-					"source_spiffe_id": "spiffe://prod.acme.securemesh/ns/default/sa/svc-a",
-					"destination_spiffe_id": "spiffe://prod.acme.securemesh/ns/default/sa/svc-b",
+					"source_spiffe_id": "spiffe://prod.acme.bastioneq/ns/default/sa/svc-a",
+					"destination_spiffe_id": "spiffe://prod.acme.bastioneq/ns/default/sa/svc-b",
 					"protocol": "tcp",
 					"ports": [%d],
 					"action": "ALLOW"
@@ -217,8 +217,8 @@ func TestAPI_QuotaEnforcement_Policies(t *testing.T) {
 		"name": "policy-rule-51",
 		"rules": [
 			{
-				"source_spiffe_id": "spiffe://prod.acme.securemesh/ns/default/sa/svc-a",
-				"destination_spiffe_id": "spiffe://prod.acme.securemesh/ns/default/sa/svc-b",
+				"source_spiffe_id": "spiffe://prod.acme.bastioneq/ns/default/sa/svc-a",
+				"destination_spiffe_id": "spiffe://prod.acme.bastioneq/ns/default/sa/svc-b",
 				"protocol": "tcp",
 				"ports": [8051],
 				"action": "ALLOW"

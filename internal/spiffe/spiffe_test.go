@@ -6,14 +6,14 @@ import (
 )
 
 func TestParseValidSPIFFEID(t *testing.T) {
-	raw := "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service"
+	raw := "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service"
 	id, err := Parse(raw)
 	if err != nil {
 		t.Fatalf("Expected valid parse, got error: %v", err)
 	}
 
-	if id.TrustDomain != "prod.acme.securemesh" {
-		t.Errorf("Expected trust domain 'prod.acme.securemesh', got '%s'", id.TrustDomain)
+	if id.TrustDomain != "prod.acme.bastioneq" {
+		t.Errorf("Expected trust domain 'prod.acme.bastioneq', got '%s'", id.TrustDomain)
 	}
 	if id.Namespace != "prod" {
 		t.Errorf("Expected namespace 'prod', got '%s'", id.Namespace)
@@ -28,11 +28,11 @@ func TestParseInvalidSPIFFEIDs(t *testing.T) {
 		uri string
 		err string
 	}{
-		{"http://prod.acme.securemesh/ns/prod/sa/order", "SPIFFE ID must start with spiffe://"},
+		{"http://prod.acme.bastioneq/ns/prod/sa/order", "SPIFFE ID must start with spiffe://"},
 		{"spiffe:///ns/prod/sa/order", "SPIFFE ID trust domain cannot be empty"},
-		{"spiffe://prod.acme.securemesh", "malformed SPIFFE ID workload path"},
-		{"spiffe://prod.acme.securemesh/../escape", "invalid segment"},
-		{"spiffe://prod.acme.securemesh/ns/prod/sa/illegal$char", "invalid segment"},
+		{"spiffe://prod.acme.bastioneq", "malformed SPIFFE ID workload path"},
+		{"spiffe://prod.acme.bastioneq/../escape", "invalid segment"},
+		{"spiffe://prod.acme.bastioneq/ns/prod/sa/illegal$char", "invalid segment"},
 	}
 
 	for _, tc := range invalidCases {
@@ -47,16 +47,16 @@ func TestParseInvalidSPIFFEIDs(t *testing.T) {
 }
 
 func TestValidateAgainstTrustDomain(t *testing.T) {
-	uri := "spiffe://staging.acme.securemesh/ns/default/sa/web"
+	uri := "spiffe://staging.acme.bastioneq/ns/default/sa/web"
 
 	// Correct trust domain
-	_, err := ValidateAgainstTrustDomain(uri, "staging.acme.securemesh")
+	_, err := ValidateAgainstTrustDomain(uri, "staging.acme.bastioneq")
 	if err != nil {
 		t.Fatalf("Expected successful validation, got: %v", err)
 	}
 
 	// Mismatched trust domain (Negative Security Test)
-	_, err = ValidateAgainstTrustDomain(uri, "production.acme.securemesh")
+	_, err = ValidateAgainstTrustDomain(uri, "production.acme.bastioneq")
 	if err == nil {
 		t.Fatal("Expected trust domain mismatch error, got nil")
 	}

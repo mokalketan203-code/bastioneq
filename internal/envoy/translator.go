@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/models"
 )
 
 // DynamicConfigBundle represents a versioned, authenticated configuration payload delivered to Envoy sidecars.
@@ -19,7 +19,7 @@ type DynamicConfigBundle struct {
 	TLSContext     map[string]interface{} `json:"tls_context"`
 }
 
-// Translator converts high-level SecureMesh declarative rules into Envoy filter configurations.
+// Translator converts high-level BastionEQ declarative rules into Envoy filter configurations.
 type Translator struct{}
 
 func NewTranslator() *Translator {

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/agent"
+	"github.com/bastioneq/bastioneq/internal/agent"
 )
 
 // ---- test helpers ----

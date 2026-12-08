@@ -1,4 +1,4 @@
-// Package cli implements the operator command-line interface for SecureMesh.
+// Package cli implements the operator command-line interface for BastionEQ.
 package cli
 
 import (
@@ -14,8 +14,8 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/models"
-	"github.com/securemesh/securemesh/internal/policy"
+	"github.com/bastioneq/bastioneq/internal/models"
+	"github.com/bastioneq/bastioneq/internal/policy"
 )
 
 // Version information for the CLI.
@@ -24,7 +24,7 @@ const (
 	BuildDate = "2026-11-11"
 )
 
-// Config represents runtime parameters for the SecureMesh CLI.
+// Config represents runtime parameters for the BastionEQ CLI.
 type Config struct {
 	BaseURL      string
 	Token        string
@@ -36,16 +36,16 @@ type Config struct {
 
 // DefaultConfig provides standard configuration with fallback to environment variables.
 func DefaultConfig() Config {
-	baseURL := os.Getenv("SECUREMESH_CP_URL")
+	baseURL := os.Getenv("BASTIONEQ_CP_URL")
 	if baseURL == "" {
 		baseURL = "http://localhost:8080"
 	}
-	token := os.Getenv("SECUREMESH_TOKEN")
+	token := os.Getenv("BASTIONEQ_TOKEN")
 	if token == "" {
-		token = os.Getenv("SECUREMESH_BEARER_TOKEN")
+		token = os.Getenv("BASTIONEQ_BEARER_TOKEN")
 	}
-	orgID := os.Getenv("SECUREMESH_ORG_ID")
-	format := os.Getenv("SECUREMESH_OUTPUT_FORMAT")
+	orgID := os.Getenv("BASTIONEQ_ORG_ID")
+	format := os.Getenv("BASTIONEQ_OUTPUT_FORMAT")
 	if format == "" {
 		format = "table"
 	}
@@ -59,13 +59,13 @@ func DefaultConfig() Config {
 	}
 }
 
-// Client interacts with the SecureMesh Control Plane REST API.
+// Client interacts with the BastionEQ Control Plane REST API.
 type Client struct {
 	cfg        Config
 	httpClient *http.Client
 }
 
-// NewClient creates a new SecureMesh API client.
+// NewClient creates a new BastionEQ API client.
 func NewClient(cfg Config) *Client {
 	if cfg.HTTPClient != nil {
 		return &Client{cfg: cfg, httpClient: cfg.HTTPClient}
@@ -345,7 +345,7 @@ func (r *Runner) Run(ctx context.Context, args []string) int {
 		return 0
 
 	case "version", "-v", "--version":
-		fmt.Fprintf(r.Stdout, "SecureMesh CLI version %s (built %s)\n", Version, BuildDate)
+		fmt.Fprintf(r.Stdout, "BastionEQ CLI version %s (built %s)\n", Version, BuildDate)
 		return 0
 
 	case "health":
@@ -358,7 +358,7 @@ func (r *Runner) Run(ctx context.Context, args []string) int {
 		return r.runPolicies(ctx, subArgs)
 
 	default:
-		fmt.Fprintf(r.Stderr, "Unknown command: %q\nRun 'securemesh-cli help' for available commands.\n", subcmd)
+		fmt.Fprintf(r.Stderr, "Unknown command: %q\nRun 'bastioneq-cli help' for available commands.\n", subcmd)
 		return 1
 	}
 }
@@ -393,7 +393,7 @@ func (r *Runner) runHealth(ctx context.Context, args []string) int {
 
 func (r *Runner) runWorkloads(ctx context.Context, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintf(r.Stderr, "Usage: securemesh-cli workloads <list|get> [options]\n")
+		fmt.Fprintf(r.Stderr, "Usage: bastioneq-cli workloads <list|get> [options]\n")
 		return 1
 	}
 
@@ -446,7 +446,7 @@ func (r *Runner) runWorkloads(ctx context.Context, args []string) int {
 
 	case "get":
 		if len(actionArgs) == 0 {
-			fmt.Fprintln(r.Stderr, "Error: workload ID required: securemesh-cli workloads get <workload-id>")
+			fmt.Fprintln(r.Stderr, "Error: workload ID required: bastioneq-cli workloads get <workload-id>")
 			return 1
 		}
 		workloadID := actionArgs[0]
@@ -468,7 +468,7 @@ func (r *Runner) runWorkloads(ctx context.Context, args []string) int {
 
 func (r *Runner) runPolicies(ctx context.Context, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintf(r.Stderr, "Usage: securemesh-cli policies <list|get|simulate> [options]\n")
+		fmt.Fprintf(r.Stderr, "Usage: bastioneq-cli policies <list|get|simulate> [options]\n")
 		return 1
 	}
 
@@ -513,7 +513,7 @@ func (r *Runner) runPolicies(ctx context.Context, args []string) int {
 
 	case "get":
 		if len(actionArgs) == 0 {
-			fmt.Fprintln(r.Stderr, "Error: policy ID required: securemesh-cli policies get <policy-id>")
+			fmt.Fprintln(r.Stderr, "Error: policy ID required: bastioneq-cli policies get <policy-id>")
 			return 1
 		}
 		policyID := actionArgs[0]
@@ -529,7 +529,7 @@ func (r *Runner) runPolicies(ctx context.Context, args []string) int {
 
 	case "simulate":
 		if len(actionArgs) == 0 {
-			fmt.Fprintln(r.Stderr, "Error: policy ID required: securemesh-cli policies simulate <policy-id> [options]")
+			fmt.Fprintln(r.Stderr, "Error: policy ID required: bastioneq-cli policies simulate <policy-id> [options]")
 			return 1
 		}
 		policyID := actionArgs[0]
@@ -572,7 +572,7 @@ func (r *Runner) runPolicies(ctx context.Context, args []string) int {
 			return 0
 		}
 
-		fmt.Fprintln(r.Stdout, "=== SecureMesh Zero-Trust Simulation Result ===")
+		fmt.Fprintln(r.Stdout, "=== BastionEQ Zero-Trust Simulation Result ===")
 		fmt.Fprintf(r.Stdout, "Decision:    %s\n", outcome.Decision)
 		fmt.Fprintf(r.Stdout, "Allowed:     %t\n", outcome.Allowed)
 		if outcome.MatchedRule > 0 {
@@ -591,10 +591,10 @@ func (r *Runner) runPolicies(ctx context.Context, args []string) int {
 }
 
 func (r *Runner) printUsage() {
-	usage := `SecureMesh Operator CLI (securemesh-cli)
+	usage := `BastionEQ Operator CLI (bastioneq-cli)
 
 Usage:
-  securemesh-cli <command> [subcommand] [flags]
+  bastioneq-cli <command> [subcommand] [flags]
 
 Available Commands:
   health                     Check control plane liveness and database readiness
@@ -607,10 +607,10 @@ Available Commands:
   help                       Print this help message
 
 Global Environment Variables:
-  SECUREMESH_CP_URL          Control plane address (default: http://localhost:8080)
-  SECUREMESH_TOKEN           Bearer JWT token for authentication
-  SECUREMESH_ORG_ID          Organization context
-  SECUREMESH_OUTPUT_FORMAT   Default output format: table | json
+  BASTIONEQ_CP_URL          Control plane address (default: http://localhost:8080)
+  BASTIONEQ_TOKEN           Bearer JWT token for authentication
+  BASTIONEQ_ORG_ID          Organization context
+  BASTIONEQ_OUTPUT_FORMAT   Default output format: table | json
 `
 	fmt.Fprint(r.Stdout, usage)
 }

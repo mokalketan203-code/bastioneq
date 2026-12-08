@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/auth"
-	"github.com/securemesh/securemesh/internal/config"
-	"github.com/securemesh/securemesh/internal/database"
-	"github.com/securemesh/securemesh/internal/models"
-	"github.com/securemesh/securemesh/internal/policy"
-	"github.com/securemesh/securemesh/internal/telemetry"
+	"github.com/bastioneq/bastioneq/internal/auth"
+	"github.com/bastioneq/bastioneq/internal/config"
+	"github.com/bastioneq/bastioneq/internal/database"
+	"github.com/bastioneq/bastioneq/internal/models"
+	"github.com/bastioneq/bastioneq/internal/policy"
+	"github.com/bastioneq/bastioneq/internal/telemetry"
 )
 
 func setupTestServer(t *testing.T) (*Server, *database.MemoryStore, *auth.TokenManager) {
@@ -211,7 +211,7 @@ func TestWorkloadAndPolicyLifecycle(t *testing.T) {
 
 	adminToken, _ := tm.GenerateToken("admin-sec", org.ID, models.RoleOrgAdmin, false, time.Hour)
 
-	envPayload := []byte(`{"organization_id":"` + org.ID + `","name":"prod-cloud","trust_domain":"prod.fintech.securemesh"}`)
+	envPayload := []byte(`{"organization_id":"` + org.ID + `","name":"prod-cloud","trust_domain":"prod.fintech.bastioneq"}`)
 	req = httptest.NewRequest(http.MethodPost, "/v1/environments", bytes.NewReader(envPayload))
 	req.Header.Set("Authorization", "Bearer "+adminToken)
 	rec = httptest.NewRecorder()
@@ -223,7 +223,7 @@ func TestWorkloadAndPolicyLifecycle(t *testing.T) {
 	wldPayload := []byte(`{
 		"environment_id":"` + env.ID + `",
 		"name":"payments-core",
-		"spiffe_id":"spiffe://prod.fintech.securemesh/ns/prod/sa/payments-core"
+		"spiffe_id":"spiffe://prod.fintech.bastioneq/ns/prod/sa/payments-core"
 	}`)
 	req = httptest.NewRequest(http.MethodPost, "/v1/workloads", bytes.NewReader(wldPayload))
 	req.Header.Set("Authorization", "Bearer "+adminToken)
@@ -255,8 +255,8 @@ func TestWorkloadAndPolicyLifecycle(t *testing.T) {
 		"name":"orders-to-payments-policy",
 		"rules":[
 			{
-				"source_spiffe_id":"spiffe://prod.fintech.securemesh/ns/prod/sa/orders",
-				"destination_spiffe_id":"spiffe://prod.fintech.securemesh/ns/prod/sa/payments-core",
+				"source_spiffe_id":"spiffe://prod.fintech.bastioneq/ns/prod/sa/orders",
+				"destination_spiffe_id":"spiffe://prod.fintech.bastioneq/ns/prod/sa/payments-core",
 				"protocol":"http",
 				"methods":["POST"],
 				"paths":["/v1/charges"],
@@ -278,8 +278,8 @@ func TestWorkloadAndPolicyLifecycle(t *testing.T) {
 
 	// 5. Test Dry-Run Simulation: Authorized Request
 	simPayload := []byte(`{
-		"source_spiffe_id":"spiffe://prod.fintech.securemesh/ns/prod/sa/orders",
-		"destination_spiffe_id":"spiffe://prod.fintech.securemesh/ns/prod/sa/payments-core",
+		"source_spiffe_id":"spiffe://prod.fintech.bastioneq/ns/prod/sa/orders",
+		"destination_spiffe_id":"spiffe://prod.fintech.bastioneq/ns/prod/sa/payments-core",
 		"protocol":"http",
 		"method":"POST",
 		"path":"/v1/charges"
@@ -297,8 +297,8 @@ func TestWorkloadAndPolicyLifecycle(t *testing.T) {
 
 	// 6. Test Dry-Run Simulation: Unauthorized Request (Default-Deny)
 	unauthSimPayload := []byte(`{
-		"source_spiffe_id":"spiffe://prod.fintech.securemesh/ns/prod/sa/unknown-hacker",
-		"destination_spiffe_id":"spiffe://prod.fintech.securemesh/ns/prod/sa/payments-core",
+		"source_spiffe_id":"spiffe://prod.fintech.bastioneq/ns/prod/sa/unknown-hacker",
+		"destination_spiffe_id":"spiffe://prod.fintech.bastioneq/ns/prod/sa/payments-core",
 		"protocol":"http",
 		"method":"POST",
 		"path":"/v1/charges"
@@ -491,7 +491,7 @@ func TestAgentEndpoints_HeartbeatAndConfig(t *testing.T) {
 	}
 
 	// 1. Heartbeat without token -> 401
-	hbPayload := []byte(`{"workload_id":"wld-orders-1","spiffe_id":"spiffe://prod.acme.securemesh/ns/prod/sa/order-service","active_config_version":"v1.0"}`)
+	hbPayload := []byte(`{"workload_id":"wld-orders-1","spiffe_id":"spiffe://prod.acme.bastioneq/ns/prod/sa/order-service","active_config_version":"v1.0"}`)
 	req := httptest.NewRequest(http.MethodPost, "/v1/agent/heartbeat", bytes.NewReader(hbPayload))
 	rec := httptest.NewRecorder()
 	server.Handler().ServeHTTP(rec, req)

@@ -1,4 +1,4 @@
-module github.com/securemesh/securemesh
+module github.com/bastioneq/bastioneq
 
 go 1.27.2
 

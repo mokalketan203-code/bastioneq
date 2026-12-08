@@ -2,9 +2,9 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ include "securemesh.fullname" . }}
+  name: {{ include "bastioneq.fullname" . }}
   labels:
-    app.kubernetes.io/name: {{ include "securemesh.name" . }}
+    app.kubernetes.io/name: {{ include "bastioneq.name" . }}
     app.kubernetes.io/instance: {{ .Release.Name }}
   {{- with .Values.ingress.annotations }}
   annotations:
@@ -34,7 +34,7 @@ spec:
             pathType: {{ .pathType }}
             backend:
               service:
-                name: {{ printf "%s-%s" (include "securemesh.fullname" $) .service }}
+                name: {{ printf "%s-%s" (include "bastioneq.fullname" $) .service }}
                 port:
                   number: {{ ternary 8080 80 (eq .service "controlplane") }}
           {{- end }}

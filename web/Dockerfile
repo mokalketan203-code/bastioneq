@@ -18,7 +18,7 @@ FROM nginx:alpine
 RUN rm /etc/nginx/conf.d/default.conf
 
 # Copy custom reverse-proxy and SPA routing configuration
-COPY nginx.conf /etc/nginx/conf.d/securemesh.conf
+COPY nginx.conf /etc/nginx/conf.d/bastioneq.conf
 
 # Copy built assets
 COPY --from=builder /app/dist /usr/share/nginx/html

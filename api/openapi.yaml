@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
-  title: SecureMesh Management API
+  title: BastionEQ Management API
   version: 1.0.0
   description: >
-    Production-grade REST API for SecureMesh: Unified Microservice Communication
+    Production-grade REST API for BastionEQ: Unified Microservice Communication
     & Workload Protection Platform. Handles tenant administration, workload inventory,
     SPIFFE identity integration, declarative zero-trust policies, and security auditing.
 servers:
-  - url: https://api.securemesh.internal/v1
+  - url: https://api.bastioneq.internal/v1
     description: Production Control Plane
   - url: http://localhost:8080/v1
     description: Local Development Control Plane
@@ -97,7 +97,7 @@ components:
           example: "production-aws"
         trust_domain:
           type: string
-          example: "prod.acme.securemesh"
+          example: "prod.acme.bastioneq"
         description:
           type: string
         created_at:
@@ -128,7 +128,7 @@ components:
           example: "order-service"
         spiffe_id:
           type: string
-          example: "spiffe://prod.acme.securemesh/ns/prod/sa/order-service"
+          example: "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service"
         status:
           type: string
           enum: [active, pending_attestation, degraded, offline]
@@ -148,10 +148,10 @@ components:
       properties:
         source_spiffe_id:
           type: string
-          example: "spiffe://prod.acme.securemesh/ns/prod/sa/order-service"
+          example: "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service"
         destination_spiffe_id:
           type: string
-          example: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service"
+          example: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service"
         protocol:
           type: string
           enum: [http, grpc, tcp]

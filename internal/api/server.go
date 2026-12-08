@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/api/handlers"
-	"github.com/securemesh/securemesh/internal/api/middleware"
-	"github.com/securemesh/securemesh/internal/auth"
-	"github.com/securemesh/securemesh/internal/config"
-	"github.com/securemesh/securemesh/internal/database"
-	"github.com/securemesh/securemesh/internal/telemetry"
+	"github.com/bastioneq/bastioneq/internal/api/handlers"
+	"github.com/bastioneq/bastioneq/internal/api/middleware"
+	"github.com/bastioneq/bastioneq/internal/auth"
+	"github.com/bastioneq/bastioneq/internal/config"
+	"github.com/bastioneq/bastioneq/internal/database"
+	"github.com/bastioneq/bastioneq/internal/telemetry"
 )
 
 // Server coordinates HTTP routing, security middlewares, and lifecycle control.
@@ -26,7 +26,7 @@ type Server struct {
 	httpServer   *http.Server
 }
 
-// NewServer builds and wires the SecureMesh HTTP Server.
+// NewServer builds and wires the BastionEQ HTTP Server.
 func NewServer(cfg *config.Config, store database.Store, tokenManager *auth.TokenManager, logger *telemetry.Logger) *Server {
 	s := &Server{
 		cfg:          cfg,
@@ -87,7 +87,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 
 	// Legacy Dev Token Minting Helper: strictly disabled unless non-production AND explicitly opted in via env
 	mux.HandleFunc("/v1/auth/token", func(w http.ResponseWriter, r *http.Request) {
-		if s.cfg.Environment == "production" || !strings.EqualFold(os.Getenv("SECUREMESH_ENABLE_DEV_TOKEN_MINT"), "true") {
+		if s.cfg.Environment == "production" || !strings.EqualFold(os.Getenv("BASTIONEQ_ENABLE_DEV_TOKEN_MINT"), "true") {
 			handlers.WriteError(w, r, http.StatusForbidden, "ENDPOINT_DISABLED", "Direct token minting is disabled; use /v1/auth/login")
 			return
 		}
@@ -555,7 +555,7 @@ func (s *Server) Handler() http.Handler {
 
 // Start begins listening on the configured network address.
 func (s *Server) Start() error {
-	s.logger.Info("Starting SecureMesh Control Plane Server",
+	s.logger.Info("Starting BastionEQ Control Plane Server",
 		"addr", s.httpServer.Addr,
 		"env", s.cfg.Environment,
 	)
@@ -567,6 +567,6 @@ func (s *Server) Start() error {
 
 // Shutdown gracefully shuts down the server.
 func (s *Server) Shutdown(ctx context.Context) error {
-	s.logger.Info("Shutting down SecureMesh Control Plane Server gracefully...")
+	s.logger.Info("Shutting down BastionEQ Control Plane Server gracefully...")
 	return s.httpServer.Shutdown(ctx)
 }

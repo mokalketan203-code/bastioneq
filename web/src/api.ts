@@ -5,16 +5,16 @@ import {
 
 // In-memory token storage with safe sessionStorage fallback for session persistence
 let inMemoryToken: string | null = (typeof window !== 'undefined' && window.sessionStorage) 
-  ? window.sessionStorage.getItem('securemesh_token') 
+  ? window.sessionStorage.getItem('bastioneq_token') 
   : null;
 
 export const setSessionToken = (token: string | null) => {
   inMemoryToken = token;
   if (typeof window !== 'undefined' && window.sessionStorage) {
     if (token) {
-      window.sessionStorage.setItem('securemesh_token', token);
+      window.sessionStorage.setItem('bastioneq_token', token);
     } else {
-      window.sessionStorage.removeItem('securemesh_token');
+      window.sessionStorage.removeItem('bastioneq_token');
     }
   }
 };

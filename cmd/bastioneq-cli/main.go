@@ -1,4 +1,4 @@
-// cmd/securemesh-cli: SecureMesh Operator Command Line Tool.
+// cmd/bastioneq-cli: BastionEQ Operator Command Line Tool.
 //
 // The CLI enables operations engineers and security administrators to inspect
 // workload inventories, evaluate zero-trust communication policies, check control
@@ -6,15 +6,15 @@
 //
 // Usage:
 //
-//	securemesh-cli [global flags] <command> [subcommand] [command flags]
+//	bastioneq-cli [global flags] <command> [subcommand] [command flags]
 //
 // Examples:
 //
-//	securemesh-cli health
-//	securemesh-cli workloads list
-//	securemesh-cli workloads get <workload-id>
-//	securemesh-cli policies list
-//	securemesh-cli policies simulate <policy-id> --source <spiffe-id> --dest <spiffe-id>
+//	bastioneq-cli health
+//	bastioneq-cli workloads list
+//	bastioneq-cli workloads get <workload-id>
+//	bastioneq-cli policies list
+//	bastioneq-cli policies simulate <policy-id> --source <spiffe-id> --dest <spiffe-id>
 package main
 
 import (
@@ -22,7 +22,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/securemesh/securemesh/internal/cli"
+	"github.com/bastioneq/bastioneq/internal/cli"
 )
 
 func main() {

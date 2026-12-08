@@ -1,4 +1,4 @@
-name: SecureMesh Production CI/CD Pipeline
+name: BastionEQ Production CI/CD Pipeline
 
 on:
   push:
@@ -87,15 +87,15 @@ jobs:
 
       - name: Helm Lint
         run: |
-          helm lint deployments/helm/securemesh
+          helm lint deployments/helm/bastioneq
 
       - name: Helm Template Dry-Run (Default Values)
         run: |
-          helm template securemesh deployments/helm/securemesh
+          helm template bastioneq deployments/helm/bastioneq
 
       - name: Helm Template Dry-Run (With Agent & Ingress Enabled)
         run: |
-          helm template securemesh deployments/helm/securemesh \
+          helm template bastioneq deployments/helm/bastioneq \
             --set agent.enabled=true \
             --set ingress.enabled=true
 
@@ -116,7 +116,7 @@ jobs:
           context: .
           file: Dockerfile.controlplane
           push: false
-          tags: securemesh/controlplane:latest
+          tags: bastioneq/controlplane:latest
 
       - name: Build Node Agent Image
         uses: docker/build-push-action@v5
@@ -124,7 +124,7 @@ jobs:
           context: .
           file: Dockerfile.agent
           push: false
-          tags: securemesh/agent:latest
+          tags: bastioneq/agent:latest
 
       - name: Build CLI Tool Image
         uses: docker/build-push-action@v5
@@ -132,7 +132,7 @@ jobs:
           context: .
           file: Dockerfile.cli
           push: false
-          tags: securemesh/cli:latest
+          tags: bastioneq/cli:latest
 
       - name: Build Web Dashboard Image
         uses: docker/build-push-action@v5
@@ -140,7 +140,7 @@ jobs:
           context: ./web
           file: ./web/Dockerfile
           push: false
-          tags: securemesh/dashboard:latest
+          tags: bastioneq/dashboard:latest
 
   compose-smoke-test:
     name: Full-Stack Docker Compose Integration Smoke Test

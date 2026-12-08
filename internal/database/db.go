@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/models"
 )
 
 var (
@@ -21,7 +21,7 @@ var (
 	ErrInvalidPayload = errors.New("invalid payload")
 )
 
-// Store defines all data persistence operations required by the SecureMesh Control Plane.
+// Store defines all data persistence operations required by the BastionEQ Control Plane.
 type Store interface {
 	Ping(ctx context.Context) error
 	Close() error
@@ -155,7 +155,7 @@ func (m *MemoryStore) SeedDefaults() {
 		ID:             "env-prod-1",
 		OrganizationID: org.ID,
 		Name:           "production-aws",
-		TrustDomain:    "prod.acme.securemesh",
+		TrustDomain:    "prod.acme.bastioneq",
 		Description:    "Primary production hybrid cloud environment",
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -168,7 +168,7 @@ func (m *MemoryStore) SeedDefaults() {
 		OrganizationID:      org.ID,
 		EnvironmentID:       env.ID,
 		Name:                "order-service",
-		SPIFFEID:            "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
+		SPIFFEID:            "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
 		Status:              "active",
 		ActiveConfigVersion: "v1.0",
 		CreatedAt:           now,
@@ -179,7 +179,7 @@ func (m *MemoryStore) SeedDefaults() {
 		OrganizationID:      org.ID,
 		EnvironmentID:       env.ID,
 		Name:                "payment-service",
-		SPIFFEID:            "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+		SPIFFEID:            "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 		Status:              "active",
 		ActiveConfigVersion: "v1.0",
 		CreatedAt:           now,
@@ -199,8 +199,8 @@ func (m *MemoryStore) SeedDefaults() {
 		CurrentVersion: 1,
 		Rules: []models.PolicyRule{
 			{
-				SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-				DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+				SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+				DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 				Protocol:            "http",
 				Methods:             []string{"POST", "GET"},
 				Paths:               []string{"/v1/charges", "/v1/refunds"},
@@ -243,8 +243,8 @@ func (m *MemoryStore) SeedDefaults() {
 			Timestamp:           now,
 			OrganizationID:      org.ID,
 			EnvironmentID:       env.ID,
-			SourceIdentity:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-			DestinationIdentity: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+			SourceIdentity:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+			DestinationIdentity: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 			Protocol:            "http",
 			Method:              "POST",
 			Path:                "/v1/charges",

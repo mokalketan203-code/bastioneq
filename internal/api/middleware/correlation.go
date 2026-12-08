@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/telemetry"
+	"github.com/bastioneq/bastioneq/internal/telemetry"
 )
 
 type contextKey string

@@ -1,7 +1,7 @@
-# SecureMesh Database Schema & Tenant Isolation Architecture
+# BastionEQ Database Schema & Tenant Isolation Architecture
 
 ## 1. Overview
-SecureMesh relies on PostgreSQL as its primary source of truth for all control plane metadata. The database architecture is designed with the following security invariants:
+BastionEQ relies on PostgreSQL as its primary source of truth for all control plane metadata. The database architecture is designed with the following security invariants:
 1. **Strict Multi-Tenancy**: Every tenant-owned resource contains an explicit foreign key to `organizations(id)`.
 2. **Cascading Safety**: Deletion of an organization safely purges tenant-owned workloads, policies, and deployments via `ON DELETE CASCADE`.
 3. **Immutable Audit Ledger**: The `audit_events` table is append-only. Application connection pools are granted only `INSERT` and `SELECT` permissions, strictly forbidding `UPDATE` and `DELETE`.
@@ -21,7 +21,7 @@ CREATE POLICY tenant_isolation_environments ON environments
     USING (organization_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid);
 ```
 
-When an HTTP request enters the SecureMesh API, the tenant authentication middleware validates the caller's JWT/API key and sets the transaction-local variable:
+When an HTTP request enters the BastionEQ API, the tenant authentication middleware validates the caller's JWT/API key and sets the transaction-local variable:
 ```sql
 SET LOCAL app.current_org_id = 'e57922dc-9df0-4bfa-a384-cbdaee880cf5';
 ```
@@ -69,33 +69,33 @@ erDiagram
 ## 5. PostgreSQL Persistence Adapter & Operations
 
 ### 5.1 Storage Backend Selection
-SecureMesh supports two storage backends via `SECUREMESH_STORAGE_BACKEND`:
+BastionEQ supports two storage backends via `BASTIONEQ_STORAGE_BACKEND`:
 - **`memory`** (Default in development): Thread-safe in-memory store initialized with deterministic demo data for offline development, ephemeral CI environments, and unit testing.
 - **`postgres`** (Mandatory in production): Durable PostgreSQL relational storage using connection pooling, parameterized queries, and atomic multi-step transactions.
 
 To run with PostgreSQL:
 ```bash
-export SECUREMESH_STORAGE_BACKEND=postgres
-export SECUREMESH_DB_HOST=127.0.0.1
-export SECUREMESH_DB_PORT=5432
-export SECUREMESH_DB_NAME=securemesh
-export SECUREMESH_DB_USER=securemesh_app
-export SECUREMESH_DB_PASSWORD="your-strong-db-password"
-export SECUREMESH_DB_SSLMODE=verify-full
+export BASTIONEQ_STORAGE_BACKEND=postgres
+export BASTIONEQ_DB_HOST=127.0.0.1
+export BASTIONEQ_DB_PORT=5432
+export BASTIONEQ_DB_NAME=bastioneq
+export BASTIONEQ_DB_USER=bastioneq_app
+export BASTIONEQ_DB_PASSWORD="your-strong-db-password"
+export BASTIONEQ_DB_SSLMODE=verify-full
 ```
 
 ### 5.2 Database Setup & Least-Privilege Permissions
 Create the database and application user in PostgreSQL:
 ```sql
-CREATE DATABASE securemesh;
-CREATE USER securemesh_app WITH ENCRYPTED PASSWORD 'your-strong-db-password';
-GRANT CONNECT ON DATABASE securemesh TO securemesh_app;
-\c securemesh
-GRANT USAGE ON SCHEMA public TO securemesh_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO securemesh_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO securemesh_app;
+CREATE DATABASE bastioneq;
+CREATE USER bastioneq_app WITH ENCRYPTED PASSWORD 'your-strong-db-password';
+GRANT CONNECT ON DATABASE bastioneq TO bastioneq_app;
+\c bastioneq
+GRANT USAGE ON SCHEMA public TO bastioneq_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO bastioneq_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO bastioneq_app;
 -- Restrict audit_events to append-only (revoke UPDATE and DELETE)
-REVOKE UPDATE, DELETE ON audit_events FROM securemesh_app;
+REVOKE UPDATE, DELETE ON audit_events FROM bastioneq_app;
 ```
 
 ### 5.3 Automated Schema Migrations
@@ -108,10 +108,10 @@ Applied migrations are tracked in the `schema_migrations` table. Migrations are 
 ### 5.4 Database Integration Testing
 Unit tests run offline without external dependencies. To execute the live database integration suite against a dedicated test database:
 ```bash
-export SECUREMESH_TEST_DB_HOST=127.0.0.1
-export SECUREMESH_TEST_DB_NAME=securemesh_test
-export SECUREMESH_TEST_DB_USER=postgres
-export SECUREMESH_TEST_DB_PASSWORD="test-password"
+export BASTIONEQ_TEST_DB_HOST=127.0.0.1
+export BASTIONEQ_TEST_DB_NAME=bastioneq_test
+export BASTIONEQ_TEST_DB_USER=postgres
+export BASTIONEQ_TEST_DB_PASSWORD="test-password"
 go test -v ./internal/database
 ```
 When no PostgreSQL instance is reachable on `127.0.0.1:5432`, the live integration suite reports a clean `SKIP` status while all unit tests execute and pass.

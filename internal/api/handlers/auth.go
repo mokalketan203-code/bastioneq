@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/api/middleware"
-	"github.com/securemesh/securemesh/internal/auth"
-	"github.com/securemesh/securemesh/internal/database"
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/api/middleware"
+	"github.com/bastioneq/bastioneq/internal/auth"
+	"github.com/bastioneq/bastioneq/internal/database"
+	"github.com/bastioneq/bastioneq/internal/models"
 )
 
 var emailRegex = regexp.MustCompile(`^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$`)
@@ -251,7 +251,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		ID:             envID,
 		OrganizationID: org.ID,
 		Name:           "production",
-		TrustDomain:    fmt.Sprintf("%s.securemesh", org.Slug),
+		TrustDomain:    fmt.Sprintf("%s.bastioneq", org.Slug),
 		Description:    "Default production environment",
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -469,7 +469,7 @@ func (h *AuthHandler) SwitchRole(w http.ResponseWriter, r *http.Request) {
 	targetRole := strings.TrimSpace(req.Role)
 	roleDef, err := auth.GetRoleDefinition(targetRole)
 	if err != nil {
-		WriteError(w, r, http.StatusBadRequest, "INVALID_ROLE", fmt.Sprintf("Role '%s' is not a recognized SecureMesh role", targetRole))
+		WriteError(w, r, http.StatusBadRequest, "INVALID_ROLE", fmt.Sprintf("Role '%s' is not a recognized BastionEQ role", targetRole))
 		return
 	}
 

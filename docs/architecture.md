@@ -1,6 +1,6 @@
-# SecureMesh v1.0.0 Architecture & Operational Guide
+# BastionEQ v1.0.0 Architecture & Operational Guide
 
-SecureMesh is an enterprise-grade, cryptographically validated Zero-Trust Service Mesh Control Plane and Security Governance Platform.
+BastionEQ is an enterprise-grade, cryptographically validated Zero-Trust Service Mesh Control Plane and Security Governance Platform.
 
 ---
 
@@ -15,7 +15,7 @@ SecureMesh is an enterprise-grade, cryptographically validated Zero-Trust Servic
                                  │                               │
                                  ▼                               ▼
                      ┌───────────────────────┐       ┌───────────────────────┐
-                     │ SecureMesh Dashboard  │       │ SecureMesh Control Pl.│
+                     │ BastionEQ Dashboard  │       │ BastionEQ Control Pl.│
                      │  (Vite + React 18)    │──────▶│   (Go 1.24 + Chi/Mux) │
                      └───────────────────────┘       └───────────┬───────────┘
                                                                  │
@@ -28,7 +28,7 @@ SecureMesh is an enterprise-grade, cryptographically validated Zero-Trust Servic
                                                                  ▲
                                                                  │ Heartbeats & Attestation
                                                      ┌───────────┴───────────┐
-                                                     │   SecureMesh Agent    │
+                                                     │   BastionEQ Agent    │
                                                      │ (Workload Node Daemon)│
                                                      └───────────────────────┘
 ```
@@ -37,7 +37,7 @@ SecureMesh is an enterprise-grade, cryptographically validated Zero-Trust Servic
 
 ## 2. Six Core Enterprise Roles
 
-SecureMesh implements strict separation of duties, four-eyes policy gates, and principle of least privilege:
+BastionEQ implements strict separation of duties, four-eyes policy gates, and principle of least privilege:
 
 1. **Org Owner (`org_owner`)**:
    - Complete tenant authority, billing administration, account transfer. Protected by **Last Owner Protection** (cannot delete or demote the last remaining owner).
@@ -70,14 +70,14 @@ cp .env.example .env
 ### Production Kubernetes Deployment (Helm)
 ```bash
 # 1. Install the Helm Chart
-helm install securemesh ./deployments/helm/securemesh \
-  --namespace securemesh-system \
+helm install bastioneq ./deployments/helm/bastioneq \
+  --namespace bastioneq-system \
   --create-namespace \
-  --values ./deployments/helm/securemesh/values.yaml
+  --values ./deployments/helm/bastioneq/values.yaml
 
 # 2. Verify rollout
-kubectl rollout status deployment/securemesh-controlplane -n securemesh-system
-kubectl rollout status deployment/securemesh-dashboard -n securemesh-system
+kubectl rollout status deployment/bastioneq-controlplane -n bastioneq-system
+kubectl rollout status deployment/bastioneq-dashboard -n bastioneq-system
 ```
 
 ---

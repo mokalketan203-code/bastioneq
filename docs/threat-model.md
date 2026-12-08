@@ -1,7 +1,7 @@
-# SecureMesh Comprehensive Threat Model & STRIDE Analysis
+# BastionEQ Comprehensive Threat Model & STRIDE Analysis
 
 ## 1. Methodology & Scope
-This threat model applies the **STRIDE** methodology (Spoofing, Tampering, Repudiation, Information Disclosure, Denial of Service, Elevation of Privilege) across all architectural tiers of SecureMesh:
+This threat model applies the **STRIDE** methodology (Spoofing, Tampering, Repudiation, Information Disclosure, Denial of Service, Elevation of Privilege) across all architectural tiers of BastionEQ:
 - Management Control Plane (APIs, Database, Auth Engine, Policy Engine)
 - Data Plane (Envoy Sidecars, Application Workloads, SPIRE Agent)
 - Edge / Connectors (Customer Connector Daemons, Dynamic xDS Stream)
@@ -47,7 +47,7 @@ This threat model applies the **STRIDE** methodology (Spoofing, Tampering, Repud
 ### 2.3 Threat T-03: Cross-Tenant Data Access (Information Disclosure / Elevation of Privilege)
 - **STRIDE Category**: Information Disclosure
 - **Target Assets**: Workload inventory, policies, audit logs, configuration secrets of Tenant B.
-- **Attacker Capabilities**: Malicious Tenant A interacting with legitimate SecureMesh API endpoints.
+- **Attacker Capabilities**: Malicious Tenant A interacting with legitimate BastionEQ API endpoints.
 - **Trust Boundary**: Tenant A $\leftrightarrow$ Multi-Tenant Control Plane $\leftrightarrow$ Tenant B.
 - **Attack Preconditions**: Insecure Direct Object Reference (IDOR) or omission of tenant ID in database queries.
 - **Security Controls**:
@@ -126,7 +126,7 @@ This threat model applies the **STRIDE** methodology (Spoofing, Tampering, Repud
 
 ## 3. Summary of STRIDE Mitigations
 
-| STRIDE Category | Primary Threat Vectors | SecureMesh Architectural Defenses |
+| STRIDE Category | Primary Threat Vectors | BastionEQ Architectural Defenses |
 |---|---|---|
 | **Spoofing** | Workload impersonation, forged identity headers | SPIRE kernel-attested X.509 SVIDs, mTLS 1.3 handshake. |
 | **Tampering** | Policy modification, invalid configuration push | Role separation, semantic validation, SHA-256 signed xDS bundles. |

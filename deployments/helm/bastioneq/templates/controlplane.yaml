@@ -1,20 +1,20 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "securemesh.fullname" . }}-controlplane
+  name: {{ include "bastioneq.fullname" . }}-controlplane
   labels:
-    app.kubernetes.io/name: {{ include "securemesh.name" . }}-controlplane
+    app.kubernetes.io/name: {{ include "bastioneq.name" . }}-controlplane
     app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   replicas: {{ .Values.controlplane.replicaCount }}
   selector:
     matchLabels:
-      app.kubernetes.io/name: {{ include "securemesh.name" . }}-controlplane
+      app.kubernetes.io/name: {{ include "bastioneq.name" . }}-controlplane
       app.kubernetes.io/instance: {{ .Release.Name }}
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: {{ include "securemesh.name" . }}-controlplane
+        app.kubernetes.io/name: {{ include "bastioneq.name" . }}-controlplane
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       securityContext:
@@ -32,7 +32,7 @@ spec:
             - -c
             - |
               echo "Waiting for PostgreSQL to accept connections..."
-              until pg_isready -h {{ include "securemesh.fullname" . }}-postgresql -p 5432 -U {{ .Values.postgresql.username }}; do
+              until pg_isready -h {{ include "bastioneq.fullname" . }}-postgresql -p 5432 -U {{ .Values.postgresql.username }}; do
                 echo "Waiting for PostgreSQL..."
                 sleep 1
               done
@@ -46,33 +46,33 @@ spec:
             - containerPort: {{ .Values.controlplane.service.port }}
               name: http
           env:
-            - name: SECUREMESH_ENV
+            - name: BASTIONEQ_ENV
               value: {{ .Values.global.environment | quote }}
-            - name: SECUREMESH_SERVER_PORT
+            - name: BASTIONEQ_SERVER_PORT
               value: {{ .Values.controlplane.service.port | quote }}
-            - name: SECUREMESH_DB_BACKEND
+            - name: BASTIONEQ_DB_BACKEND
               value: "postgres"
-            - name: SECUREMESH_DB_HOST
-              value: {{ printf "%s-postgresql" (include "securemesh.fullname" .) }}
-            - name: SECUREMESH_DB_PORT
+            - name: BASTIONEQ_DB_HOST
+              value: {{ printf "%s-postgresql" (include "bastioneq.fullname" .) }}
+            - name: BASTIONEQ_DB_PORT
               value: "5432"
-            - name: SECUREMESH_DB_NAME
+            - name: BASTIONEQ_DB_NAME
               value: {{ .Values.postgresql.database | quote }}
-            - name: SECUREMESH_DB_USER
+            - name: BASTIONEQ_DB_USER
               value: {{ .Values.postgresql.username | quote }}
-            - name: SECUREMESH_DB_SSLMODE
+            - name: BASTIONEQ_DB_SSLMODE
               value: {{ .Values.postgresql.sslMode | default "disable" | quote }}
-            - name: SECUREMESH_DB_PASSWORD
+            - name: BASTIONEQ_DB_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "securemesh.fullname" . }}-secret
+                  name: {{ include "bastioneq.fullname" . }}-secret
                   key: postgres-password
-            - name: SECUREMESH_JWT_SECRET
+            - name: BASTIONEQ_JWT_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "securemesh.fullname" . }}-secret
+                  name: {{ include "bastioneq.fullname" . }}-secret
                   key: jwt-secret
-            - name: SECUREMESH_SEED_DEFAULTS
+            - name: BASTIONEQ_SEED_DEFAULTS
               value: {{ .Values.controlplane.seedDefaults | default "true" | quote }}
           livenessProbe:
             httpGet:
@@ -92,9 +92,9 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "securemesh.fullname" . }}-controlplane
+  name: {{ include "bastioneq.fullname" . }}-controlplane
   labels:
-    app.kubernetes.io/name: {{ include "securemesh.name" . }}-controlplane
+    app.kubernetes.io/name: {{ include "bastioneq.name" . }}-controlplane
 spec:
   type: {{ .Values.controlplane.service.type }}
   ports:
@@ -102,7 +102,7 @@ spec:
       targetPort: http
       name: http
   selector:
-    app.kubernetes.io/name: {{ include "securemesh.name" . }}-controlplane
+    app.kubernetes.io/name: {{ include "bastioneq.name" . }}-controlplane
     app.kubernetes.io/instance: {{ .Release.Name }}
 ---
 apiVersion: v1
@@ -110,7 +110,7 @@ kind: Service
 metadata:
   name: controlplane
   labels:
-    app.kubernetes.io/name: {{ include "securemesh.name" . }}-controlplane
+    app.kubernetes.io/name: {{ include "bastioneq.name" . }}-controlplane
 spec:
   type: ClusterIP
   ports:
@@ -118,5 +118,5 @@ spec:
       targetPort: http
       name: http
   selector:
-    app.kubernetes.io/name: {{ include "securemesh.name" . }}-controlplane
+    app.kubernetes.io/name: {{ include "bastioneq.name" . }}-controlplane
     app.kubernetes.io/instance: {{ .Release.Name }}

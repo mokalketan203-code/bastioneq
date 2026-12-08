@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/models"
 )
 
 func TestPolicy_Lifecycle_UpdateAndVersioning(t *testing.T) {
@@ -50,8 +50,8 @@ func TestPolicy_Lifecycle_UpdateAndVersioning(t *testing.T) {
 		"change_summary": "Added /v1/refund-status endpoint rule",
 		"rules": []models.PolicyRule{
 			{
-				SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-				DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+				SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+				DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 				Protocol:            "http",
 				Methods:             []string{"POST", "GET"},
 				Paths:               []string{"/v1/charges", "/v1/refunds", "/v1/refund-status"},
@@ -181,8 +181,8 @@ func TestPolicy_Rollback_SpecificTargetVersion(t *testing.T) {
 	v2Payload := map[string]interface{}{
 		"rules": []models.PolicyRule{
 			{
-				SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-				DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+				SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+				DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 				Protocol:            "http",
 				Methods:             []string{"POST"},
 				Paths:               []string{"/v1/charges"},
@@ -205,8 +205,8 @@ func TestPolicy_Rollback_SpecificTargetVersion(t *testing.T) {
 	v3Payload := map[string]interface{}{
 		"rules": []models.PolicyRule{
 			{
-				SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-				DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+				SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+				DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 				Protocol:            "http",
 				Methods:             []string{"GET"},
 				Paths:               []string{"/v1/metrics"},
@@ -281,8 +281,8 @@ func TestPolicy_Rollback_InvalidTargetRejection(t *testing.T) {
 	v2Payload := map[string]interface{}{
 		"rules": []models.PolicyRule{
 			{
-				SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-				DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+				SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+				DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 				Protocol:            "http",
 				Methods:             []string{"POST"},
 				Paths:               []string{"/v1/charges"},
@@ -345,8 +345,8 @@ func TestPolicy_Rollback_RBAC_SeparationOfDuties(t *testing.T) {
 	updatePayload := map[string]interface{}{
 		"rules": []models.PolicyRule{
 			{
-				SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-				DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+				SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+				DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 				Protocol:            "http",
 				Methods:             []string{"POST"},
 				Paths:               []string{"/v1/charges"},

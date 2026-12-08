@@ -65,7 +65,7 @@ export default function Topbar({
           <Menu size={18} />
         </button>
 
-        <span className="hidden sm:inline text-slate-500 font-medium">SecureMesh</span>
+        <span className="hidden sm:inline text-slate-500 font-medium">BastionEQ</span>
         <span className="hidden sm:inline text-slate-700">/</span>
         <span className="text-slate-200 font-semibold truncate text-xs sm:text-sm">{PAGE_LABELS[page]}</span>
         {envName && (

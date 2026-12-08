@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/auth"
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/auth"
+	"github.com/bastioneq/bastioneq/internal/models"
 )
 
 func TestTeam_ListMembers(t *testing.T) {

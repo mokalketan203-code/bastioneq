@@ -27,7 +27,7 @@ type LicenseData struct {
 	ValidUntil     time.Time `json:"valid_until"`
 }
 
-// GenerateLicense signs a customer license using SecureMesh's master Ed25519 private key.
+// GenerateLicense signs a customer license using BastionEQ's master Ed25519 private key.
 func GenerateLicense(privKey ed25519.PrivateKey, data LicenseData) (string, error) {
 	b, err := json.Marshal(data)
 	if err != nil {

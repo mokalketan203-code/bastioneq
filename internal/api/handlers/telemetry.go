@@ -18,10 +18,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/api/middleware"
-	"github.com/securemesh/securemesh/internal/database"
-	"github.com/securemesh/securemesh/internal/licensing"
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/api/middleware"
+	"github.com/bastioneq/bastioneq/internal/database"
+	"github.com/bastioneq/bastioneq/internal/licensing"
+	"github.com/bastioneq/bastioneq/internal/models"
 )
 
 type TelemetryHandler struct {
@@ -387,7 +387,7 @@ func (h *TelemetryHandler) ExportAuditEvents(w http.ResponseWriter, r *http.Requ
 
 	if format == "csv" {
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-		filename := fmt.Sprintf("securemesh-audit-export-%d.csv", time.Now().Unix())
+		filename := fmt.Sprintf("bastioneq-audit-export-%d.csv", time.Now().Unix())
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", filename))
 		w.WriteHeader(http.StatusOK)
 
@@ -621,10 +621,10 @@ func (h *TelemetryHandler) TestAlertWebhook(w http.ResponseWriter, r *http.Reque
 		"organization_id": lookupOrgID,
 		"severity":        "CRITICAL",
 		"decision":        "DENIED_UNAUTHORIZED",
-		"message":         "SecureMesh SIEM Alert Forwarding Test Successful",
+		"message":         "BastionEQ SIEM Alert Forwarding Test Successful",
 		"sample_threat": map[string]string{
-			"source_spiffe_id":      "spiffe://prod.acme.securemesh/ns/external/sa/attacker-service",
-			"destination_spiffe_id": "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+			"source_spiffe_id":      "spiffe://prod.acme.bastioneq/ns/external/sa/attacker-service",
+			"destination_spiffe_id": "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 			"protocol":              "http",
 			"path":                  "/v1/charges",
 		},
@@ -662,7 +662,7 @@ func (h *TelemetryHandler) TestAlertWebhook(w http.ResponseWriter, r *http.Reque
 	if err == nil {
 		httpReq.Header.Set("Content-Type", "application/json")
 		if cfg.SecretToken != "" {
-			httpReq.Header.Set("X-SecureMesh-Token", cfg.SecretToken)
+			httpReq.Header.Set("X-BastionEQ-Token", cfg.SecretToken)
 		}
 		resp, postErr := client.Do(httpReq)
 		if postErr == nil {

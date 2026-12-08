@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/auth"
-	"github.com/securemesh/securemesh/internal/config"
-	"github.com/securemesh/securemesh/internal/database"
-	"github.com/securemesh/securemesh/internal/models"
-	"github.com/securemesh/securemesh/internal/telemetry"
+	"github.com/bastioneq/bastioneq/internal/auth"
+	"github.com/bastioneq/bastioneq/internal/config"
+	"github.com/bastioneq/bastioneq/internal/database"
+	"github.com/bastioneq/bastioneq/internal/models"
+	"github.com/bastioneq/bastioneq/internal/telemetry"
 )
 
 func TestSecurityHardening_DevTokenMintDisabled(t *testing.T) {

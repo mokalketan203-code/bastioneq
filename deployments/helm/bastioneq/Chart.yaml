@@ -1,5 +1,5 @@
 apiVersion: v2
-name: securemesh
+name: bastioneq
 description: Enterprise Zero-Trust Service Mesh Control Plane & Security Governance Platform
 type: application
 version: 1.0.0
@@ -12,5 +12,5 @@ keywords:
   - security
   - rbac
 maintainers:
-  - name: SecureMesh Core Team
-    email: security@securemesh.internal
+  - name: BastionEQ Core Team
+    email: security@bastioneq.internal

@@ -9,11 +9,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/api"
-	"github.com/securemesh/securemesh/internal/auth"
-	"github.com/securemesh/securemesh/internal/config"
-	"github.com/securemesh/securemesh/internal/database"
-	"github.com/securemesh/securemesh/internal/telemetry"
+	"github.com/bastioneq/bastioneq/internal/api"
+	"github.com/bastioneq/bastioneq/internal/auth"
+	"github.com/bastioneq/bastioneq/internal/config"
+	"github.com/bastioneq/bastioneq/internal/database"
+	"github.com/bastioneq/bastioneq/internal/telemetry"
 )
 
 func main() {
@@ -24,7 +24,7 @@ func main() {
 	}
 
 	logger := telemetry.NewLogger(cfg.Telemetry.LogLevel, os.Stdout)
-	logger.Info("Initializing SecureMesh Control Plane", "config", cfg.String())
+	logger.Info("Initializing BastionEQ Control Plane", "config", cfg.String())
 
 	// Store initialization based on configured backend (PostgreSQL for durable persistence, MemoryStore for dev/testing)
 	var store database.Store
@@ -44,7 +44,7 @@ func main() {
 			os.Exit(1)
 		}
 		migrateCancel()
-		if cfg.Environment != "production" || strings.EqualFold(os.Getenv("SECUREMESH_SEED_DEFAULTS"), "true") {
+		if cfg.Environment != "production" || strings.EqualFold(os.Getenv("BASTIONEQ_SEED_DEFAULTS"), "true") {
 			seedCtx, seedCancel := context.WithTimeout(context.Background(), 15*time.Second)
 			if err := pgStore.SeedDefaults(seedCtx); err != nil {
 				logger.Warn("PostgreSQL default bootstrap seeding failed", "error", err.Error())
@@ -98,5 +98,5 @@ func main() {
 		os.Exit(1)
 	}
 
-	logger.Info("SecureMesh Control Plane exited cleanly")
+	logger.Info("BastionEQ Control Plane exited cleanly")
 }

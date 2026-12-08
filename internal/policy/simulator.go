@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/models"
 )
 
 // SimulationRequest specifies traffic parameters to evaluate against policy rules.

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/models"
 )
 
 func TestSecurity_TelemetryRecordingAndFiltering(t *testing.T) {
@@ -26,8 +26,8 @@ func TestSecurity_TelemetryRecordingAndFiltering(t *testing.T) {
 	eventsToRecord := []map[string]interface{}{
 		{
 			"environment_id":       "env-prod-1",
-			"source_identity":      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-			"destination_identity": "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+			"source_identity":      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+			"destination_identity": "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 			"protocol":             "http",
 			"method":               "POST",
 			"path":                 "/v1/charges",
@@ -36,8 +36,8 @@ func TestSecurity_TelemetryRecordingAndFiltering(t *testing.T) {
 		},
 		{
 			"environment_id":       "env-prod-1",
-			"source_identity":      "spiffe://prod.acme.securemesh/ns/untrusted/sa/unknown-caller",
-			"destination_identity": "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+			"source_identity":      "spiffe://prod.acme.bastioneq/ns/untrusted/sa/unknown-caller",
+			"destination_identity": "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 			"protocol":             "http",
 			"method":               "DELETE",
 			"path":                 "/v1/charges/all",
@@ -46,8 +46,8 @@ func TestSecurity_TelemetryRecordingAndFiltering(t *testing.T) {
 		},
 		{
 			"environment_id":       "env-prod-1",
-			"source_identity":      "spiffe://prod.acme.securemesh/ns/legacy/sa/old-service",
-			"destination_identity": "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+			"source_identity":      "spiffe://prod.acme.bastioneq/ns/legacy/sa/old-service",
+			"destination_identity": "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 			"protocol":             "http",
 			"method":               "GET",
 			"path":                 "/v1/status",

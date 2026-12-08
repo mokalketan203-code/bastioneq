@@ -12,21 +12,21 @@ COPY . .
 
 RUN CGO_ENABLED=0 GOOS=linux go build \
     -ldflags="-s -w -X 'main.version=1.0.0'" \
-    -o /out/securemesh-agent \
-    ./cmd/securemesh-agent
+    -o /out/bastioneq-agent \
+    ./cmd/bastioneq-agent
 
 # Final Runtime Stage
 FROM alpine:3.21
 
 RUN apk add --no-cache ca-certificates tzdata \
-    && addgroup -g 10001 -S securemesh \
-    && adduser -u 10001 -S -G securemesh securemesh \
+    && addgroup -g 10001 -S bastioneq \
+    && adduser -u 10001 -S -G bastioneq bastioneq \
     && mkdir -p /etc/envoy \
     && chown -R 10001:10001 /etc/envoy
 
 USER 10001:10001
-WORKDIR /home/securemesh
+WORKDIR /home/bastioneq
 
-COPY --from=builder --chown=10001:10001 /out/securemesh-agent /usr/local/bin/securemesh-agent
+COPY --from=builder --chown=10001:10001 /out/bastioneq-agent /usr/local/bin/bastioneq-agent
 
-ENTRYPOINT ["/usr/local/bin/securemesh-agent"]
+ENTRYPOINT ["/usr/local/bin/bastioneq-agent"]

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/models"
 )
 
 func TestEnvironment_Lifecycle_CreateUpdateDelete(t *testing.T) {
@@ -26,7 +26,7 @@ func TestEnvironment_Lifecycle_CreateUpdateDelete(t *testing.T) {
 	createPayload := []byte(fmt.Sprintf(`{
 		"organization_id": "%s",
 		"name": "staging",
-		"trust_domain": "staging.acme.securemesh",
+		"trust_domain": "staging.acme.bastioneq",
 		"description": "Pre-production staging cluster"
 	}`, orgID))
 
@@ -43,7 +43,7 @@ func TestEnvironment_Lifecycle_CreateUpdateDelete(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &createdEnv); err != nil {
 		t.Fatalf("Failed to parse created environment: %v", err)
 	}
-	if createdEnv.Name != "staging" || createdEnv.TrustDomain != "staging.acme.securemesh" {
+	if createdEnv.Name != "staging" || createdEnv.TrustDomain != "staging.acme.bastioneq" {
 		t.Fatalf("Unexpected environment attributes: %+v", createdEnv)
 	}
 
@@ -161,7 +161,7 @@ func TestEnvironment_WorkloadTrustDomainIsolation(t *testing.T) {
 		ID:             "env-qa-1",
 		OrganizationID: orgID,
 		Name:           "qa",
-		TrustDomain:    "qa.acme.securemesh",
+		TrustDomain:    "qa.acme.bastioneq",
 		Description:    "QA Test Environment",
 	}
 	_ = store.CreateEnvironment(context.Background(), qaEnv)
@@ -170,7 +170,7 @@ func TestEnvironment_WorkloadTrustDomainIsolation(t *testing.T) {
 	mismatchedPayload := []byte(`{
 		"environment_id": "env-qa-1",
 		"name": "order-service",
-		"spiffe_id": "spiffe://prod.acme.securemesh/ns/qa/sa/order-service"
+		"spiffe_id": "spiffe://prod.acme.bastioneq/ns/qa/sa/order-service"
 	}`)
 	req := httptest.NewRequest(http.MethodPost, "/v1/workloads", bytes.NewReader(mismatchedPayload))
 	req.Header.Set("Authorization", "Bearer "+adminToken)
@@ -181,11 +181,11 @@ func TestEnvironment_WorkloadTrustDomainIsolation(t *testing.T) {
 		t.Fatalf("Expected 400 Bad Request for trust domain mismatch, got %d (body: %s)", rec.Code, rec.Body.String())
 	}
 
-	// 2. Register workload with MATCHING trust domain (qa.acme.securemesh)
+	// 2. Register workload with MATCHING trust domain (qa.acme.bastioneq)
 	matchingPayload := []byte(`{
 		"environment_id": "env-qa-1",
 		"name": "order-service",
-		"spiffe_id": "spiffe://qa.acme.securemesh/ns/qa/sa/order-service"
+		"spiffe_id": "spiffe://qa.acme.bastioneq/ns/qa/sa/order-service"
 	}`)
 	req = httptest.NewRequest(http.MethodPost, "/v1/workloads", bytes.NewReader(matchingPayload))
 	req.Header.Set("Authorization", "Bearer "+adminToken)
@@ -218,7 +218,7 @@ func TestEnvironment_DeleteProtections(t *testing.T) {
 		ID:             "env-dev-1",
 		OrganizationID: orgID,
 		Name:           "development",
-		TrustDomain:    "dev.acme.securemesh",
+		TrustDomain:    "dev.acme.bastioneq",
 	}
 	_ = store.CreateEnvironment(context.Background(), devEnv)
 
@@ -228,7 +228,7 @@ func TestEnvironment_DeleteProtections(t *testing.T) {
 		OrganizationID: orgID,
 		EnvironmentID:  devEnv.ID,
 		Name:           "dev-service",
-		SPIFFEID:       "spiffe://dev.acme.securemesh/ns/dev/sa/dev-service",
+		SPIFFEID:       "spiffe://dev.acme.bastioneq/ns/dev/sa/dev-service",
 		Status:         "active",
 	})
 

@@ -1,4 +1,4 @@
--- SecureMesh Initial PostgreSQL Relational Schema
+-- BastionEQ Initial PostgreSQL Relational Schema
 -- Supports multi-tenant isolation, Row-Level Security (RLS), and append-only audit tracking.
 
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";

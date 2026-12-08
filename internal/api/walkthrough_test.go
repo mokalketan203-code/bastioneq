@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/api"
-	"github.com/securemesh/securemesh/internal/auth"
-	"github.com/securemesh/securemesh/internal/config"
-	"github.com/securemesh/securemesh/internal/database"
-	"github.com/securemesh/securemesh/internal/models"
-	"github.com/securemesh/securemesh/internal/telemetry"
+	"github.com/bastioneq/bastioneq/internal/api"
+	"github.com/bastioneq/bastioneq/internal/auth"
+	"github.com/bastioneq/bastioneq/internal/config"
+	"github.com/bastioneq/bastioneq/internal/database"
+	"github.com/bastioneq/bastioneq/internal/models"
+	"github.com/bastioneq/bastioneq/internal/telemetry"
 )
 
 // TestWalkthrough_FullLifecycle simulates the Option A live end-to-end user & security walkthrough:
@@ -30,7 +30,7 @@ import (
 func TestWalkthrough_FullLifecycle(t *testing.T) {
 	cfg := config.DefaultConfig()
 	store := database.NewMemoryStore()
-	tokenMgr, err := auth.NewTokenManager("walkthrough-super-secret-jwt-signing-key-32chars", "securemesh-auth")
+	tokenMgr, err := auth.NewTokenManager("walkthrough-super-secret-jwt-signing-key-32chars", "bastioneq-auth")
 	if err != nil {
 		t.Fatalf("Failed to initialize TokenManager: %v", err)
 	}

@@ -6,7 +6,7 @@ controlplane:
   replicaCount: 1
   seedDefaults: "true"
   image:
-    repository: securemesh-controlplane
+    repository: bastioneq-controlplane
     tag: latest
     pullPolicy: IfNotPresent
   service:
@@ -32,7 +32,7 @@ dashboard:
   enabled: true
   replicaCount: 1
   image:
-    repository: securemesh-dashboard
+    repository: bastioneq-dashboard
     tag: latest
     pullPolicy: IfNotPresent
   service:
@@ -49,7 +49,7 @@ dashboard:
 agent:
   enabled: false
   image:
-    repository: securemesh-agent
+    repository: bastioneq-agent
     tag: latest
     pullPolicy: IfNotPresent
   resources:
@@ -67,8 +67,8 @@ postgresql:
     repository: postgres
     tag: 15-alpine
     pullPolicy: IfNotPresent
-  database: securemesh
-  username: securemesh_admin
+  database: bastioneq
+  username: bastioneq_admin
   persistence:
     enabled: true
     size: 2Gi
@@ -81,8 +81,8 @@ postgresql:
       memory: 256Mi
 
 secrets:
-  postgresPassword: "securemesh_password_2026"
-  jwtSecret: "securemesh_production_jwt_secret_key_change_in_real_prod_2026"
+  postgresPassword: "bastioneq_password_2026"
+  jwtSecret: "bastioneq_production_jwt_secret_key_change_in_real_prod_2026"
 
 ingress:
   enabled: false
@@ -90,7 +90,7 @@ ingress:
   annotations:
     nginx.ingress.kubernetes.io/ssl-redirect: "false"
   hosts:
-    - host: securemesh.local
+    - host: bastioneq.local
       paths:
         - path: /v1
           pathType: Prefix

@@ -1,13 +1,13 @@
-# SecureMesh Production Hardening & Compliance Checklist
+# BastionEQ Production Hardening & Compliance Checklist
 
-This document details the security hardening specifications required before promoting SecureMesh into commercial, air-gapped, or regulated (SOC2, PCI-DSS, ISO 27001, HIPAA) production environments.
+This document details the security hardening specifications required before promoting BastionEQ into commercial, air-gapped, or regulated (SOC2, PCI-DSS, ISO 27001, HIPAA) production environments.
 
 ---
 
 ## 1. Container & Kubernetes Workload Hardening
 
 ### 1.1 Pod Security Standards (Restricted Profile)
-All SecureMesh pods comply with the Kubernetes **Restricted** Pod Security Standard:
+All BastionEQ pods comply with the Kubernetes **Restricted** Pod Security Standard:
 
 ```yaml
 securityContext:
@@ -61,7 +61,7 @@ CREATE POLICY tenant_isolation_policy ON policies
   USING (organization_id = CURRENT_SETTING('app.current_org_id', true));
 ```
 
-- **Non-Superuser App User**: The application connects using `securemesh_admin` which does **not** possess `BYPASSRLS` privileges.
+- **Non-Superuser App User**: The application connects using `bastioneq_admin` which does **not** possess `BYPASSRLS` privileges.
 - **Connection Isolation**: The tenant context `app.current_org_id` is set per-transaction and cleared before returning connections to the pool.
 
 ---

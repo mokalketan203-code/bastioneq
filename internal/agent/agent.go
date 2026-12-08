@@ -1,8 +1,8 @@
-// Package agent implements the SecureMesh workload node agent.
+// Package agent implements the BastionEQ workload node agent.
 //
 // The agent runs as a sidecar or host process alongside a registered workload.
 // It is responsible for:
-//   - Establishing and maintaining registration with the SecureMesh Control Plane via heartbeat.
+//   - Establishing and maintaining registration with the BastionEQ Control Plane via heartbeat.
 //   - Performing local SPIFFE identity attestation and validating the registered SPIFFE ID.
 //   - Pulling Envoy xDS configuration snapshots from the Control Plane API.
 //   - Writing rendered Envoy bootstrap configuration to a watched file path.
@@ -22,9 +22,9 @@ import (
 	"time"
 )
 
-// Config holds all settings for the SecureMesh workload agent.
+// Config holds all settings for the BastionEQ workload agent.
 type Config struct {
-	// ControlPlaneURL is the base URL of the SecureMesh Control Plane (e.g. https://cp.securemesh.example.com).
+	// ControlPlaneURL is the base URL of the BastionEQ Control Plane (e.g. https://cp.bastioneq.example.com).
 	ControlPlaneURL string
 
 	// WorkloadID is the registered workload ID as issued by the control plane.
@@ -139,7 +139,7 @@ type ConfigWriter interface {
 	Write(ctx context.Context, configVersion string, data []byte) error
 }
 
-// Agent coordinates the SecureMesh workload node agent lifecycle.
+// Agent coordinates the BastionEQ workload node agent lifecycle.
 type Agent struct {
 	cfg    Config
 	client *http.Client
@@ -213,7 +213,7 @@ func New(cfg Config, logger Logger, attester Attester, configWriter ConfigWriter
 // Start launches the heartbeat and sync loops. It blocks until the context is
 // cancelled or Stop() is called. It returns any fatal startup error.
 func (a *Agent) Start(ctx context.Context) error {
-	a.logger.Info("SecureMesh agent starting",
+	a.logger.Info("BastionEQ agent starting",
 		"workload_id", a.cfg.WorkloadID,
 		"control_plane", a.cfg.ControlPlaneURL,
 		"heartbeat_interval", a.cfg.HeartbeatInterval,

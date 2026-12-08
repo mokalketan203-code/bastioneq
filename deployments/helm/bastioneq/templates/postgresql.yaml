@@ -2,21 +2,21 @@
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: {{ include "securemesh.fullname" . }}-postgresql
+  name: {{ include "bastioneq.fullname" . }}-postgresql
   labels:
-    app.kubernetes.io/name: {{ include "securemesh.name" . }}-postgresql
+    app.kubernetes.io/name: {{ include "bastioneq.name" . }}-postgresql
     app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
-  serviceName: {{ include "securemesh.fullname" . }}-postgresql
+  serviceName: {{ include "bastioneq.fullname" . }}-postgresql
   replicas: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: {{ include "securemesh.name" . }}-postgresql
+      app.kubernetes.io/name: {{ include "bastioneq.name" . }}-postgresql
       app.kubernetes.io/instance: {{ .Release.Name }}
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: {{ include "securemesh.name" . }}-postgresql
+        app.kubernetes.io/name: {{ include "bastioneq.name" . }}-postgresql
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       containers:
@@ -34,7 +34,7 @@ spec:
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "securemesh.fullname" . }}-secret
+                  name: {{ include "bastioneq.fullname" . }}-secret
                   key: postgres-password
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
@@ -78,9 +78,9 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "securemesh.fullname" . }}-postgresql
+  name: {{ include "bastioneq.fullname" . }}-postgresql
   labels:
-    app.kubernetes.io/name: {{ include "securemesh.name" . }}-postgresql
+    app.kubernetes.io/name: {{ include "bastioneq.name" . }}-postgresql
     app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   type: ClusterIP
@@ -89,6 +89,6 @@ spec:
       targetPort: 5432
       name: postgresql
   selector:
-    app.kubernetes.io/name: {{ include "securemesh.name" . }}-postgresql
+    app.kubernetes.io/name: {{ include "bastioneq.name" . }}-postgresql
     app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}

@@ -9,13 +9,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/agent"
-	"github.com/securemesh/securemesh/internal/api"
-	"github.com/securemesh/securemesh/internal/auth"
-	"github.com/securemesh/securemesh/internal/config"
-	"github.com/securemesh/securemesh/internal/database"
-	"github.com/securemesh/securemesh/internal/models"
-	"github.com/securemesh/securemesh/internal/telemetry"
+	"github.com/bastioneq/bastioneq/internal/agent"
+	"github.com/bastioneq/bastioneq/internal/api"
+	"github.com/bastioneq/bastioneq/internal/auth"
+	"github.com/bastioneq/bastioneq/internal/config"
+	"github.com/bastioneq/bastioneq/internal/database"
+	"github.com/bastioneq/bastioneq/internal/models"
+	"github.com/bastioneq/bastioneq/internal/telemetry"
 )
 
 type memoryConfigWriter struct {
@@ -45,7 +45,7 @@ func (t *inMemoryTransport) RoundTrip(req *http.Request) (*http.Response, error)
 }
 
 // TestEndToEnd_AgentToControlPlaneSync executes an end-to-end integration test
-// between a live SecureMesh Control Plane and a running Workload Node Agent.
+// between a live BastionEQ Control Plane and a running Workload Node Agent.
 func TestEndToEnd_AgentToControlPlaneSync(t *testing.T) {
 	cfg := config.DefaultConfig()
 	store := database.NewMemoryStore()
@@ -59,7 +59,7 @@ func TestEndToEnd_AgentToControlPlaneSync(t *testing.T) {
 	inMemClient := &http.Client{
 		Transport: &inMemoryTransport{handler: srv.Handler()},
 	}
-	baseURL := "http://securemesh.local"
+	baseURL := "http://bastioneq.local"
 
 	// 1. Generate agent JWT credentials
 	agentToken, err := tm.GenerateToken("agent-orders-service", "org-acme-1", models.RoleOrgAdmin, false, 2*time.Hour)
@@ -83,7 +83,7 @@ func TestEndToEnd_AgentToControlPlaneSync(t *testing.T) {
 		WorkloadID:        "wld-orders-1",
 		OrganizationID:    "org-acme-1",
 		EnvironmentID:     "env-prod-1",
-		SPIFFEID:          "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
+		SPIFFEID:          "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
 		BearerToken:       agentToken,
 		HeartbeatInterval: 30 * time.Millisecond,
 		SyncInterval:      30 * time.Millisecond,

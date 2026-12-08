@@ -1,4 +1,4 @@
-# SecureMesh AWS Production Infrastructure as Code
+# BastionEQ AWS Production Infrastructure as Code
 # Deploys: ECS Fargate, RDS PostgreSQL Multi-AZ, AWS KMS, Secrets Manager, S3 with Object Lock WORM, CloudWatch
 
 terraform {
@@ -16,25 +16,25 @@ provider "aws" {
 }
 
 # 1. KMS Customer Master Key (CMK) for Envelope Encryption
-resource "aws_kms_key" "securemesh" {
-  description             = "SecureMesh Master Envelope Key for Tenant Data & JWT Token Signing"
+resource "aws_kms_key" "bastioneq" {
+  description             = "BastionEQ Master Envelope Key for Tenant Data & JWT Token Signing"
   deletion_window_in_days = 30
   enable_key_rotation     = true
 
   tags = {
     Environment = var.environment
-    Platform    = "SecureMesh"
+    Platform    = "BastionEQ"
   }
 }
 
-resource "aws_kms_alias" "securemesh" {
-  name          = "alias/securemesh-${var.environment}"
-  target_key_id = aws_kms_key.securemesh.key_id
+resource "aws_kms_alias" "bastioneq" {
+  name          = "alias/bastioneq-${var.environment}"
+  target_key_id = aws_kms_key.bastioneq.key_id
 }
 
 # 2. Immutable S3 Bucket for Tamper-Resistant Audit Log Archives (WORM)
 resource "aws_s3_bucket" "audit_archive" {
-  bucket        = "securemesh-audit-archive-${var.environment}-${var.aws_account_id}"
+  bucket        = "bastioneq-audit-archive-${var.environment}-${var.aws_account_id}"
   force_destroy = false
 
   object_lock_configuration {
@@ -52,7 +52,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "audit_encryption"
 
   rule {
     apply_server_side_encryption_by_default {
-      kms_master_key_id = aws_kms_key.securemesh.arn
+      kms_master_key_id = aws_kms_key.bastioneq.arn
       sse_algorithm     = "aws:kms"
     }
   }
@@ -60,12 +60,12 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "audit_encryption"
 
 # 3. RDS PostgreSQL (Multi-AZ for Production High Availability)
 resource "aws_db_subnet_group" "rds" {
-  name       = "securemesh-rds-subnet-group-${var.environment}"
+  name       = "bastioneq-rds-subnet-group-${var.environment}"
   subnet_ids = var.private_database_subnet_ids
 }
 
 resource "aws_security_group" "rds" {
-  name        = "securemesh-rds-sg-${var.environment}"
+  name        = "bastioneq-rds-sg-${var.environment}"
   description = "Allows ingress strictly from ECS Control Plane tasks"
   vpc_id      = var.vpc_id
 
@@ -86,7 +86,7 @@ resource "aws_security_group" "rds" {
 }
 
 resource "aws_db_instance" "postgres" {
-  identifier            = "securemesh-db-${var.environment}"
+  identifier            = "bastioneq-db-${var.environment}"
   engine                = "postgres"
   engine_version        = "16.3"
   instance_class        = var.db_instance_class
@@ -94,10 +94,10 @@ resource "aws_db_instance" "postgres" {
   max_allocated_storage = 500
   storage_type          = "gp3"
   storage_encrypted     = true
-  kms_key_id            = aws_kms_key.securemesh.arn
+  kms_key_id            = aws_kms_key.bastioneq.arn
 
-  db_name  = "securemesh"
-  username = "securemesh_admin"
+  db_name  = "bastioneq"
+  username = "bastioneq_admin"
   password = var.db_master_password
 
   multi_az               = var.environment == "production"
@@ -105,7 +105,7 @@ resource "aws_db_instance" "postgres" {
   vpc_security_group_ids = [aws_security_group.rds.id]
 
   skip_final_snapshot       = var.environment != "production"
-  final_snapshot_identifier = "securemesh-db-final-snapshot"
+  final_snapshot_identifier = "bastioneq-db-final-snapshot"
   deletion_protection       = var.environment == "production"
 
   backup_retention_period = 30
@@ -113,8 +113,8 @@ resource "aws_db_instance" "postgres" {
 }
 
 # 4. ECS Fargate Cluster & Service for Modular Go Control Plane
-resource "aws_ecs_cluster" "securemesh" {
-  name = "securemesh-${var.environment}"
+resource "aws_ecs_cluster" "bastioneq" {
+  name = "bastioneq-${var.environment}"
 
   setting {
     name  = "containerInsights"
@@ -123,8 +123,8 @@ resource "aws_ecs_cluster" "securemesh" {
 }
 
 resource "aws_security_group" "ecs_tasks" {
-  name        = "securemesh-ecs-tasks-sg-${var.environment}"
-  description = "Security group for SecureMesh Go Control Plane tasks"
+  name        = "bastioneq-ecs-tasks-sg-${var.environment}"
+  description = "Security group for BastionEQ Go Control Plane tasks"
   vpc_id      = var.vpc_id
 
   ingress {
@@ -144,7 +144,7 @@ resource "aws_security_group" "ecs_tasks" {
 }
 
 resource "aws_ecs_task_definition" "controlplane" {
-  family                   = "securemesh-controlplane"
+  family                   = "bastioneq-controlplane"
   network_mode             = "awsvpc"
   requires_compatibilities = ["FARGATE"]
   cpu                      = "1024"
@@ -154,7 +154,7 @@ resource "aws_ecs_task_definition" "controlplane" {
 
   container_definitions = jsonencode([
     {
-      name      = "securemesh-controlplane"
+      name      = "bastioneq-controlplane"
       image     = "${var.ecr_repository_url}:${var.app_version}"
       essential = true
       portMappings = [
@@ -164,28 +164,28 @@ resource "aws_ecs_task_definition" "controlplane" {
         }
       ]
       environment = [
-        { name = "SECUREMESH_ENV", value = var.environment },
-        { name = "SECUREMESH_SERVER_PORT", value = "8080" },
-        { name = "SECUREMESH_DB_HOST", value = aws_db_instance.postgres.address },
-        { name = "SECUREMESH_DB_PORT", value = "5432" },
-        { name = "SECUREMESH_DB_NAME", value = "securemesh" },
-        { name = "SECUREMESH_DB_SSLMODE", value = "require" },
-        { name = "SECUREMESH_LOG_LEVEL", value = "info" }
+        { name = "BASTIONEQ_ENV", value = var.environment },
+        { name = "BASTIONEQ_SERVER_PORT", value = "8080" },
+        { name = "BASTIONEQ_DB_HOST", value = aws_db_instance.postgres.address },
+        { name = "BASTIONEQ_DB_PORT", value = "5432" },
+        { name = "BASTIONEQ_DB_NAME", value = "bastioneq" },
+        { name = "BASTIONEQ_DB_SSLMODE", value = "require" },
+        { name = "BASTIONEQ_LOG_LEVEL", value = "info" }
       ]
       secrets = [
         {
-          name      = "SECUREMESH_DB_PASSWORD"
+          name      = "BASTIONEQ_DB_PASSWORD"
           valueFrom = aws_secretsmanager_secret.db_password.arn
         },
         {
-          name      = "SECUREMESH_JWT_SECRET"
+          name      = "BASTIONEQ_JWT_SECRET"
           valueFrom = aws_secretsmanager_secret.jwt_secret.arn
         }
       ]
       logConfiguration = {
         logDriver = "awslogs"
         options = {
-          "awslogs-group"         = "/ecs/securemesh-${var.environment}"
+          "awslogs-group"         = "/ecs/bastioneq-${var.environment}"
           "awslogs-region"        = var.aws_region
           "awslogs-stream-prefix" = "controlplane"
         }
@@ -196,20 +196,20 @@ resource "aws_ecs_task_definition" "controlplane" {
 
 # 5. Secrets Manager for Master Passwords & JWT Tokens
 resource "aws_secretsmanager_secret" "db_password" {
-  name                    = "securemesh/${var.environment}/db_password"
-  kms_key_id              = aws_kms_key.securemesh.arn
+  name                    = "bastioneq/${var.environment}/db_password"
+  kms_key_id              = aws_kms_key.bastioneq.arn
   recovery_window_in_days = 7
 }
 
 resource "aws_secretsmanager_secret" "jwt_secret" {
-  name                    = "securemesh/${var.environment}/jwt_secret"
-  kms_key_id              = aws_kms_key.securemesh.arn
+  name                    = "bastioneq/${var.environment}/jwt_secret"
+  kms_key_id              = aws_kms_key.bastioneq.arn
   recovery_window_in_days = 7
 }
 
 # 6. IAM Least-Privilege Roles
 resource "aws_iam_role" "ecs_execution" {
-  name = "securemesh-ecs-execution-${var.environment}"
+  name = "bastioneq-ecs-execution-${var.environment}"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -231,7 +231,7 @@ resource "aws_iam_role_policy_attachment" "ecs_execution" {
 }
 
 resource "aws_iam_role" "ecs_task" {
-  name = "securemesh-ecs-task-${var.environment}"
+  name = "bastioneq-ecs-task-${var.environment}"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"

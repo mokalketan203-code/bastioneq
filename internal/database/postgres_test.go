@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/lib/pq"
-	"github.com/securemesh/securemesh/internal/config"
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/config"
+	"github.com/bastioneq/bastioneq/internal/models"
 )
 
 // TestPostgresStore_InterfaceCompliance verifies at compile-time that PostgresStore implements Store.
@@ -103,7 +103,7 @@ func TestPostgresStore_UnreachableFailsClearly(t *testing.T) {
 		Port:            59999, // Unused port
 		User:            "postgres",
 		Password:        "test",
-		DBName:          "securemesh_unreachable",
+		DBName:          "bastioneq_unreachable",
 		SSLMode:         "disable",
 		MaxOpenConns:    5,
 		MaxIdleConns:    2,
@@ -121,19 +121,19 @@ func TestPostgresStore_UnreachableFailsClearly(t *testing.T) {
 
 // getTestPostgresConfig returns config for integration tests if an instance is reachable.
 func getTestPostgresConfig(t *testing.T) (config.DatabaseConfig, bool) {
-	host := os.Getenv("SECUREMESH_TEST_DB_HOST")
+	host := os.Getenv("BASTIONEQ_TEST_DB_HOST")
 	if host == "" {
 		host = "127.0.0.1"
 	}
 	port := 5432
-	user := os.Getenv("SECUREMESH_TEST_DB_USER")
+	user := os.Getenv("BASTIONEQ_TEST_DB_USER")
 	if user == "" {
 		user = "postgres"
 	}
-	pass := os.Getenv("SECUREMESH_TEST_DB_PASSWORD")
-	dbname := os.Getenv("SECUREMESH_TEST_DB_NAME")
+	pass := os.Getenv("BASTIONEQ_TEST_DB_PASSWORD")
+	dbname := os.Getenv("BASTIONEQ_TEST_DB_NAME")
 	if dbname == "" {
-		dbname = "securemesh_test"
+		dbname = "bastioneq_test"
 	}
 
 	// Quick check if PostgreSQL port is listening
@@ -163,7 +163,7 @@ func getTestPostgresConfig(t *testing.T) (config.DatabaseConfig, bool) {
 func TestPostgres_LiveIntegrationSuite(t *testing.T) {
 	cfg, available := getTestPostgresConfig(t)
 	if !available {
-		t.Skip("PostgreSQL integration test skipped: no PostgreSQL instance reachable on 127.0.0.1:5432. Configure SECUREMESH_TEST_DB_HOST to run live database integration tests.")
+		t.Skip("PostgreSQL integration test skipped: no PostgreSQL instance reachable on 127.0.0.1:5432. Configure BASTIONEQ_TEST_DB_HOST to run live database integration tests.")
 		return
 	}
 
@@ -172,6 +172,10 @@ func TestPostgres_LiveIntegrationSuite(t *testing.T) {
 
 	store, err := NewPostgresStore(cfg)
 	if err != nil {
+		if os.Getenv("BASTIONEQ_TEST_DB_HOST") == "" && os.Getenv("BASTIONEQ_TEST_DB_PASSWORD") == "" {
+			t.Skipf("PostgreSQL integration test skipped: local 5432 requires credentials; set BASTIONEQ_TEST_DB_HOST and BASTIONEQ_TEST_DB_PASSWORD (%v)", err)
+			return
+		}
 		t.Fatalf("Failed to connect to test PostgreSQL database: %v", err)
 	}
 	defer store.Close()

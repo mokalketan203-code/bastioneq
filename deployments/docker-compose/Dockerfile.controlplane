@@ -1,4 +1,4 @@
-# Multi-stage secure build for SecureMesh Control Plane
+# Multi-stage secure build for BastionEQ Control Plane
 FROM golang:1.27-alpine AS builder
 
 WORKDIR /app
@@ -9,22 +9,22 @@ COPY go.mod ./
 COPY . .
 
 # Compile static binary with optimizations and stripped symbols
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /securemesh-controlplane ./cmd/securemesh-controlplane
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /bastioneq-controlplane ./cmd/bastioneq-controlplane
 
 # Minimal distroless/scratch runtime image
 FROM alpine:3.20
 
 RUN apk add --no-cache ca-certificates tzdata \
-    && addgroup -S securemesh \
-    && adduser -S -G securemesh -u 10001 securemesh
+    && addgroup -S bastioneq \
+    && adduser -S -G bastioneq -u 10001 bastioneq
 
 USER 10001:10001
-WORKDIR /home/securemesh
+WORKDIR /home/bastioneq
 
-COPY --from=builder /securemesh-controlplane /usr/local/bin/securemesh-controlplane
+COPY --from=builder /bastioneq-controlplane /usr/local/bin/bastioneq-controlplane
 
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=3s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://localhost:8080/healthz || exit 1
 
-ENTRYPOINT ["/usr/local/bin/securemesh-controlplane"]
+ENTRYPOINT ["/usr/local/bin/bastioneq-controlplane"]

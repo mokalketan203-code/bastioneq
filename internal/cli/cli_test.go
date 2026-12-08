@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/cli"
-	"github.com/securemesh/securemesh/internal/models"
-	"github.com/securemesh/securemesh/internal/policy"
+	"github.com/bastioneq/bastioneq/internal/cli"
+	"github.com/bastioneq/bastioneq/internal/models"
+	"github.com/bastioneq/bastioneq/internal/policy"
 )
 
 type inMemoryTransport struct {
@@ -35,7 +35,7 @@ func setupMockControlPlane(t *testing.T) (string, *http.Client) {
 			OrganizationID:      "org-acme-1",
 			EnvironmentID:       "env-prod-1",
 			Name:                "order-service",
-			SPIFFEID:            "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
+			SPIFFEID:            "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
 			Status:              "active",
 			ActiveConfigVersion: "v1.0",
 			LastHeartbeat:       &now,
@@ -45,7 +45,7 @@ func setupMockControlPlane(t *testing.T) (string, *http.Client) {
 			OrganizationID:      "org-acme-1",
 			EnvironmentID:       "env-prod-1",
 			Name:                "payment-service",
-			SPIFFEID:            "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+			SPIFFEID:            "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 			Status:              "active",
 			ActiveConfigVersion: "v1.0",
 			LastHeartbeat:       &now,
@@ -62,8 +62,8 @@ func setupMockControlPlane(t *testing.T) (string, *http.Client) {
 			CurrentVersion: 1,
 			Rules: []models.PolicyRule{
 				{
-					SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-					DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+					SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+					DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 					Protocol:            "http",
 					Methods:             []string{"POST"},
 					Paths:               []string{"/v1/charges"},
@@ -260,8 +260,8 @@ func TestCLI_PoliciesAndSimulation(t *testing.T) {
 	stderr.Reset()
 	code = runner.Run(context.Background(), []string{
 		"policies", "simulate", "pol-orders-1",
-		"--source", "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-		"--dest", "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+		"--source", "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+		"--dest", "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 		"--method", "POST",
 		"--path", "/v1/charges",
 	})
@@ -277,8 +277,8 @@ func TestCLI_PoliciesAndSimulation(t *testing.T) {
 	stderr.Reset()
 	code = runner.Run(context.Background(), []string{
 		"policies", "simulate", "pol-orders-1",
-		"--source", "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-		"--dest", "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+		"--source", "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+		"--dest", "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 		"--method", "DELETE",
 		"--path", "/v1/charges",
 	})
@@ -302,7 +302,7 @@ func TestCLI_HelpAndVersion(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("Expected exit code 0 for version, got %d", code)
 	}
-	if !strings.Contains(stdout.String(), "SecureMesh CLI version") {
+	if !strings.Contains(stdout.String(), "BastionEQ CLI version") {
 		t.Errorf("Expected version string, got: %s", stdout.String())
 	}
 

@@ -62,11 +62,11 @@ func TestConfigValidation_InvalidPort(t *testing.T) {
 }
 
 func TestLoadFromEnv(t *testing.T) {
-	os.Setenv("SECUREMESH_SERVER_PORT", "9090")
-	os.Setenv("SECUREMESH_LOG_LEVEL", "debug")
+	os.Setenv("BASTIONEQ_SERVER_PORT", "9090")
+	os.Setenv("BASTIONEQ_LOG_LEVEL", "debug")
 	defer func() {
-		os.Unsetenv("SECUREMESH_SERVER_PORT")
-		os.Unsetenv("SECUREMESH_LOG_LEVEL")
+		os.Unsetenv("BASTIONEQ_SERVER_PORT")
+		os.Unsetenv("BASTIONEQ_LOG_LEVEL")
 	}()
 
 	cfg, err := LoadFromEnv()
@@ -78,6 +78,27 @@ func TestLoadFromEnv(t *testing.T) {
 	}
 	if cfg.Telemetry.LogLevel != "debug" {
 		t.Errorf("Expected log level debug from env, got %s", cfg.Telemetry.LogLevel)
+	}
+}
+
+func TestLoadFromEnv_PaaSPortAndDatabaseURL(t *testing.T) {
+	os.Setenv("PORT", "8000")
+	os.Setenv("DATABASE_URL", "postgresql://bastion_app:S3cr3tPass@ep-test-123.neon.tech:5432/bastioneq?sslmode=require")
+	defer func() {
+		os.Unsetenv("PORT")
+		os.Unsetenv("DATABASE_URL")
+	}()
+
+	cfg, err := LoadFromEnv()
+	if err != nil {
+		t.Fatalf("LoadFromEnv failed with DATABASE_URL: %v", err)
+	}
+	if cfg.Server.Port != 8000 {
+		t.Errorf("Expected PaaS PORT fallback 8000, got %d", cfg.Server.Port)
+	}
+	if cfg.Database.Backend != "postgres" || cfg.Database.Host != "ep-test-123.neon.tech" ||
+		cfg.Database.User != "bastion_app" || cfg.Database.DBName != "bastioneq" || cfg.Database.SSLMode != "require" {
+		t.Errorf("Unexpected parsed DATABASE_URL config: %+v", cfg.Database)
 	}
 }
 
@@ -101,7 +122,7 @@ func TestConfig_DatabaseBackendAndDSN(t *testing.T) {
 
 	// Test DSN construction
 	dsn := cfg.Database.DSN()
-	if !strings.Contains(dsn, "user=postgres") || !strings.Contains(dsn, "dbname=securemesh") {
+	if !strings.Contains(dsn, "user=postgres") || !strings.Contains(dsn, "dbname=bastioneq") {
 		t.Errorf("Unexpected DSN output: %s", dsn)
 	}
 	if !strings.Contains(dsn, "password=SuperSecretPassword123!") {
@@ -136,7 +157,7 @@ func TestConfig_DatabaseBackendAndDSN(t *testing.T) {
 		t.Fatal("Expected validation error for postgres backend with empty dbname, got nil")
 	}
 
-	cfg.Database.DBName = "securemesh"
+	cfg.Database.DBName = "bastioneq"
 	cfg.Database.User = ""
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("Expected validation error for postgres backend with empty user, got nil")

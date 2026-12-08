@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# SecureMesh Production Deployment & Health Probe Orchestrator
+# BastionEQ Production Deployment & Health Probe Orchestrator
 # ==============================================================================
 set -euo pipefail
 
@@ -10,7 +10,7 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${ROOT_DIR}"
 
 echo "=========================================================="
-echo "  SecureMesh - Production Readiness & Deployment Pipeline "
+echo "  BastionEQ - Production Readiness & Deployment Pipeline "
 echo "=========================================================="
 
 # 1. Environment Verification
@@ -81,13 +81,13 @@ while [ ${ATTEMPT} -lt ${MAX_ATTEMPTS} ]; do
 done
 
 if [ ${ATTEMPT} -eq ${MAX_ATTEMPTS} ]; then
-  echo "[-] Timed out waiting for SecureMesh services to become ready."
+  echo "[-] Timed out waiting for BastionEQ services to become ready."
   ${COMPOSE_CMD} -f "${COMPOSE_FILE}" logs --tail 50
   exit 1
 fi
 
 echo "=========================================================="
-echo "  SecureMesh Deployment Complete and Operational!         "
+echo "  BastionEQ Deployment Complete and Operational!         "
 echo "  Control Plane: http://localhost:8080                     "
 echo "  Web Dashboard: http://localhost:3000                     "
 echo "  Health Endpoint: http://localhost:8080/healthz           "

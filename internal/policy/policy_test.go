@@ -3,18 +3,18 @@ package policy
 import (
 	"testing"
 
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/models"
 )
 
 func TestPolicyValidationAndConflictDetection(t *testing.T) {
 	validator := NewValidator()
-	trustDomain := "prod.acme.securemesh"
+	trustDomain := "prod.acme.bastioneq"
 
 	// 1. Valid policy rules
 	validRules := []models.PolicyRule{
 		{
-			SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-			DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+			SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+			DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 			Protocol:            "http",
 			Methods:             []string{"POST"},
 			Paths:               []string{"/v1/charges"},
@@ -31,16 +31,16 @@ func TestPolicyValidationAndConflictDetection(t *testing.T) {
 	// 2. Conflicting rules (Contradictory ALLOW and DENY)
 	conflictingRules := []models.PolicyRule{
 		{
-			SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-			DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+			SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+			DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 			Protocol:            "http",
 			Methods:             []string{"POST"},
 			Paths:               []string{"/v1/charges"},
 			Action:              "ALLOW",
 		},
 		{
-			SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-			DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+			SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+			DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 			Protocol:            "http",
 			Methods:             []string{"POST"},
 			Paths:               []string{"/v1/charges"},
@@ -60,7 +60,7 @@ func TestPolicyValidationAndConflictDetection(t *testing.T) {
 	foreignRules := []models.PolicyRule{
 		{
 			SourceSPIFFEID:      "spiffe://malicious.evil.corp/ns/evil/sa/attacker",
-			DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+			DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 			Protocol:            "http",
 			Action:              "ALLOW",
 		},
@@ -77,16 +77,16 @@ func TestSimulatorZeroTrustDefaultDeny(t *testing.T) {
 
 	rules := []models.PolicyRule{
 		{
-			SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-			DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+			SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+			DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 			Protocol:            "http",
 			Methods:             []string{"POST"},
 			Paths:               []string{"/v1/charges"},
 			Action:              "ALLOW",
 		},
 		{
-			SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-			DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+			SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+			DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 			Protocol:            "http",
 			Methods:             []string{"DELETE"},
 			Paths:               []string{"/v1/charges"},
@@ -96,8 +96,8 @@ func TestSimulatorZeroTrustDefaultDeny(t *testing.T) {
 
 	// 1. Test Authorized POST request
 	resp := simulator.Evaluate(rules, SimulationRequest{
-		SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-		DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+		SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+		DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 		Protocol:            "http",
 		Method:              "POST",
 		Path:                "/v1/charges",
@@ -108,8 +108,8 @@ func TestSimulatorZeroTrustDefaultDeny(t *testing.T) {
 
 	// 2. Test Explicitly Denied DELETE request
 	resp = simulator.Evaluate(rules, SimulationRequest{
-		SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-		DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+		SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+		DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 		Protocol:            "http",
 		Method:              "DELETE",
 		Path:                "/v1/charges",
@@ -120,8 +120,8 @@ func TestSimulatorZeroTrustDefaultDeny(t *testing.T) {
 
 	// 3. Test Zero-Trust Default Deny on untrusted caller
 	resp = simulator.Evaluate(rules, SimulationRequest{
-		SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/inventory-service",
-		DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+		SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/inventory-service",
+		DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 		Protocol:            "http",
 		Method:              "POST",
 		Path:                "/v1/charges",
@@ -132,8 +132,8 @@ func TestSimulatorZeroTrustDefaultDeny(t *testing.T) {
 
 	// 4. Test Zero-Trust Default Deny on unauthorized path
 	resp = simulator.Evaluate(rules, SimulationRequest{
-		SourceSPIFFEID:      "spiffe://prod.acme.securemesh/ns/prod/sa/order-service",
-		DestinationSPIFFEID: "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service",
+		SourceSPIFFEID:      "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service",
+		DestinationSPIFFEID: "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service",
 		Protocol:            "http",
 		Method:              "GET",
 		Path:                "/v1/admin/keys",

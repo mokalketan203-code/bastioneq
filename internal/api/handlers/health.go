@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/database"
+	"github.com/bastioneq/bastioneq/internal/database"
 )
 
 // HealthHandler serves liveness and readiness probes.

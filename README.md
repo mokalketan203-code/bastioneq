@@ -1,8 +1,8 @@
-# SecureMesh: Unified Microservice Communication & Workload Protection Platform
+# BastionEQ: Unified Microservice Communication & Workload Protection Platform
 
-SecureMesh is a security-first, unified microservice communication and workload protection platform designed for commercial enterprise use by multiple organizations across hybrid clouds, Kubernetes, Docker, and bare-metal/VM fleets.
+BastionEQ is a security-first, unified microservice communication and workload protection platform designed for commercial enterprise use by multiple organizations across hybrid clouds, Kubernetes, Docker, and bare-metal/VM fleets.
 
-SecureMesh replaces fragmented networking and cybersecurity point solutions by unifying:
+BastionEQ replaces fragmented networking and cybersecurity point solutions by unifying:
 1. **Cryptographic Workload Identity & Attestation** (SPIFFE/SPIRE standard).
 2. **Mutual TLS (mTLS) & Traffic Management** (Envoy Proxy data-plane).
 3. **Default-Deny Authorization & Policy Lifecycle** (declarative policy engine with staged rollouts, dry-run simulation, and instant rollback).
@@ -16,7 +16,7 @@ SecureMesh replaces fragmented networking and cybersecurity point solutions by u
 
 ```mermaid
 flowchart TD
-    subgraph ControlPlane["SecureMesh Control Plane (Modular Go Architecture)"]
+    subgraph ControlPlane["BastionEQ Control Plane (Modular Go Architecture)"]
         direction TB
         API["REST & Management API (HTTPS /v1)"]
         AuthModule["RBAC & Tenant Engine (Organizations, Memberships, Scopes)"]
@@ -45,7 +45,7 @@ flowchart TD
     subgraph DataPlane["Customer Workload Data Plane (Hybrid / K8s / VMs / Docker)"]
         subgraph PodA["Workload A (e.g. Order Service)"]
             AppA["Service A"]
-            EnvoyA["SecureMesh Sidecar (Envoy)"]
+            EnvoyA["BastionEQ Sidecar (Envoy)"]
             SpireA["SPIRE Agent / Workload API"]
             AppA <-->|Localhost / UDS| EnvoyA
             EnvoyA <-->|Fetch SVID| SpireA
@@ -53,7 +53,7 @@ flowchart TD
 
         subgraph PodB["Workload B (e.g. Payment Service)"]
             AppB["Service B"]
-            EnvoyB["SecureMesh Sidecar (Envoy)"]
+            EnvoyB["BastionEQ Sidecar (Envoy)"]
             SpireB["SPIRE Agent / Workload API"]
             AppB <-->|Localhost / UDS| EnvoyB
             EnvoyB <-->|Fetch SVID| SpireB
@@ -62,7 +62,7 @@ flowchart TD
         EnvoyA ===|mTLS (X.509 SVID) + Default-Deny Policy| EnvoyB
     end
 
-    Connector["SecureMesh Connector (Outbound TLS to Control Plane)"]
+    Connector["BastionEQ Connector (Outbound TLS to Control Plane)"]
     ConfigDist -.->|Signed Config Push / Versioned ACK| Connector
     Connector -.->|Dynamic xDS Config| EnvoyA
     Connector -.->|Dynamic xDS Config| EnvoyB
@@ -75,18 +75,18 @@ flowchart TD
 - **Zero-Trust & Verifiable Identity**: No network perimeter trust. All workload-to-workload connections are authenticated through cryptographic SPIFFE IDs (`spiffe://<trust-domain>/ns/<namespace>/sa/<serviceaccount>`) exchanged via TLS 1.3 mTLS.
 - **Fail-Safe & Resilient**: Outages of the control plane do not interrupt running data-plane traffic. Envoy sidecars retain verified last-known-good policies bounded by configurable maximum freshness windows and cryptographic revocation lists.
 - **Commercial Multi-Tenancy**: Designed from day one with strict tenant boundaries (`organization_id` foreign keys, RLS policies, contextual authorization scopes). A compromised or malicious tenant cannot leak, manipulate, or access another tenant's policies or telemetry.
-- **No Inbound Network Hole Required**: Customer connectors initiate outbound-only TLS connections to the SecureMesh control plane, simplifying enterprise firewall approval.
+- **No Inbound Network Hole Required**: Customer connectors initiate outbound-only TLS connections to the BastionEQ control plane, simplifying enterprise firewall approval.
 
 ---
 
 ## Repository Structure
 
 ```
-securemesh/
+bastioneq/
 ├── cmd/
-│   ├── securemesh-controlplane/ # Main control plane binary entry point
-│   ├── securemesh-agent/        # Host / sidecar connector agent
-│   └── securemesh-cli/          # Administrative CLI tool
+│   ├── bastioneq-controlplane/ # Main control plane binary entry point
+│   ├── bastioneq-agent/        # Host / sidecar connector agent
+│   └── bastioneq-cli/          # Administrative CLI tool
 ├── internal/
 │   ├── api/                     # REST API routing, OpenAPI validation, handlers, middleware
 │   ├── auth/                    # Tenant context, session auth, RBAC permissions
@@ -112,7 +112,7 @@ securemesh/
 │   └── backlog.md
 ├── deployments/
 │   ├── docker-compose/          # Self-contained local stack
-│   ├── helm/securemesh/         # Production Helm chart (PostgreSQL, Control Plane, Dashboard, Agent)
+│   ├── helm/bastioneq/         # Production Helm chart (PostgreSQL, Control Plane, Dashboard, Agent)
 │   ├── k8s/                     # Standalone Kubernetes manifests
 │   └── terraform/               # AWS production infrastructure (ECS Fargate, RDS, KMS)
 ├── web/                         # React/TypeScript customer administrative dashboard
@@ -130,8 +130,8 @@ To run the complete production-ready stack (PostgreSQL, Control Plane, Dashboard
 
 ```bash
 # Clone the repository
-git clone https://github.com/securemesh/securemesh.git
-cd securemesh
+git clone https://github.com/bastioneq/bastioneq.git
+cd bastioneq
 
 # Copy the environment template
 cp .env.example .env
@@ -155,28 +155,28 @@ curl -f http://localhost:8080/readyz
 
 ### 2. Kubernetes Deployment via Helm
 
-SecureMesh includes a complete, enterprise-grade Helm chart with non-root security profiles (UID `10001`), in-cluster PostgreSQL `StatefulSet` with persistent volume storage, liveness/readiness probes, and Envoy agent sidecars:
+BastionEQ includes a complete, enterprise-grade Helm chart with non-root security profiles (UID `10001`), in-cluster PostgreSQL `StatefulSet` with persistent volume storage, liveness/readiness probes, and Envoy agent sidecars:
 
 ```bash
 # Ensure Kubernetes cluster is connected
 kubectl cluster-info
 
-# Install or upgrade SecureMesh in a dedicated namespace
-helm upgrade --install securemesh deployments/helm/securemesh \
-  --namespace securemesh \
+# Install or upgrade BastionEQ in a dedicated namespace
+helm upgrade --install bastioneq deployments/helm/bastioneq \
+  --namespace bastioneq \
   --create-namespace
 
 # Check rollout status
-kubectl get pods -n securemesh -w
+kubectl get pods -n bastioneq -w
 ```
 
 #### Accessing Services in Kubernetes:
 ```bash
 # Port-forward the Dashboard
-kubectl port-forward -n securemesh svc/securemesh-dashboard 3000:80
+kubectl port-forward -n bastioneq svc/bastioneq-dashboard 3000:80
 
 # Port-forward the Control Plane
-kubectl port-forward -n securemesh svc/securemesh-controlplane 8080:8080
+kubectl port-forward -n bastioneq svc/bastioneq-controlplane 8080:8080
 ```
 
 ---
@@ -189,10 +189,10 @@ kubectl port-forward -n securemesh svc/securemesh-controlplane 8080:8080
 
 ```bash
 # Terminal 1: Start the Control Plane (in-memory mode for fast development)
-export SECUREMESH_ENV="development"
-export SECUREMESH_SERVER_PORT="8080"
-export SECUREMESH_DB_BACKEND="memory"
-go run ./cmd/securemesh-controlplane
+export BASTIONEQ_ENV="development"
+export BASTIONEQ_SERVER_PORT="8080"
+export BASTIONEQ_DB_BACKEND="memory"
+go run ./cmd/bastioneq-controlplane
 
 # Terminal 2: Start the Web Dashboard
 cd web
@@ -204,16 +204,16 @@ Visit `http://localhost:5173` to interact with the live dashboard.
 
 ---
 
-## Operator CLI (`securemesh-cli`)
+## Operator CLI (`bastioneq-cli`)
 
 The repository includes a dedicated operations CLI tool for security audits, policy management, and dry-run traffic simulation:
 
 ```bash
 # Build the CLI
-go build -o securemesh-cli ./cmd/securemesh-cli
+go build -o bastioneq-cli ./cmd/bastioneq-cli
 
 # 1. Check Control Plane & Database Health
-./securemesh-cli --url http://localhost:8080 health
+./bastioneq-cli --url http://localhost:8080 health
 
 # 2. Authenticate
 TOKEN=$(curl -s -X POST http://localhost:8080/v1/auth/login \
@@ -221,15 +221,15 @@ TOKEN=$(curl -s -X POST http://localhost:8080/v1/auth/login \
   -d '{"email":"admin@acme.com","password":"admin123"}' | jq -r .access_token)
 
 # 3. List Workloads
-./securemesh-cli --url http://localhost:8080 --token $TOKEN workloads list
+./bastioneq-cli --url http://localhost:8080 --token $TOKEN workloads list
 
 # 4. List Active Policies
-./securemesh-cli --url http://localhost:8080 --token $TOKEN policies list
+./bastioneq-cli --url http://localhost:8080 --token $TOKEN policies list
 
 # 5. Run Live Zero-Trust Traffic Simulation
-./securemesh-cli --url http://localhost:8080 --token $TOKEN policies simulate <policy-id> \
-  --source "spiffe://prod.acme.securemesh/ns/prod/sa/order-service" \
-  --dest "spiffe://prod.acme.securemesh/ns/prod/sa/payment-service" \
+./bastioneq-cli --url http://localhost:8080 --token $TOKEN policies simulate <policy-id> \
+  --source "spiffe://prod.acme.bastioneq/ns/prod/sa/order-service" \
+  --dest "spiffe://prod.acme.bastioneq/ns/prod/sa/payment-service" \
   --method "POST" \
   --path "/v1/charges"
 ```
@@ -240,18 +240,18 @@ TOKEN=$(curl -s -X POST http://localhost:8080/v1/auth/login \
 
 | Variable | Default | Description |
 |---|---|---|
-| `SECUREMESH_ENV` | `staging` | Environment mode: `production`, `staging`, or `development`. |
-| `SECUREMESH_SERVER_PORT` | `8080` | Port for the HTTP/REST control plane listener. |
-| `SECUREMESH_DB_BACKEND` | `postgres` | Persistence store: `postgres` or `memory`. |
-| `SECUREMESH_DB_HOST` | `postgres` | PostgreSQL hostname or IP address. |
-| `SECUREMESH_DB_PORT` | `5432` | PostgreSQL port. |
-| `SECUREMESH_DB_NAME` | `securemesh` | Database name. |
-| `SECUREMESH_DB_USER` | `securemesh_admin` | Database username. |
-| `SECUREMESH_DB_PASSWORD` | - | Database user password. |
-| `SECUREMESH_DB_SSLMODE` | `disable` | PostgreSQL SSL mode: `require`, `verify-full`, or `disable`. |
-| `SECUREMESH_SEED_DEFAULTS` | `true` | Automatically seed demo tenant, admin, and initial policies on fresh startup. |
-| `SECUREMESH_JWT_SECRET` | - | Cryptographic HMAC-SHA256 secret key for signing session tokens (min 32 chars). |
-| `SECUREMESH_LOG_LEVEL` | `info` | Structured logging verbosity: `debug`, `info`, `warn`, `error`. |
+| `BASTIONEQ_ENV` | `staging` | Environment mode: `production`, `staging`, or `development`. |
+| `BASTIONEQ_SERVER_PORT` | `8080` | Port for the HTTP/REST control plane listener. |
+| `BASTIONEQ_DB_BACKEND` | `postgres` | Persistence store: `postgres` or `memory`. |
+| `BASTIONEQ_DB_HOST` | `postgres` | PostgreSQL hostname or IP address. |
+| `BASTIONEQ_DB_PORT` | `5432` | PostgreSQL port. |
+| `BASTIONEQ_DB_NAME` | `bastioneq` | Database name. |
+| `BASTIONEQ_DB_USER` | `bastioneq_admin` | Database username. |
+| `BASTIONEQ_DB_PASSWORD` | - | Database user password. |
+| `BASTIONEQ_DB_SSLMODE` | `disable` | PostgreSQL SSL mode: `require`, `verify-full`, or `disable`. |
+| `BASTIONEQ_SEED_DEFAULTS` | `true` | Automatically seed demo tenant, admin, and initial policies on fresh startup. |
+| `BASTIONEQ_JWT_SECRET` | - | Cryptographic HMAC-SHA256 secret key for signing session tokens (min 32 chars). |
+| `BASTIONEQ_LOG_LEVEL` | `info` | Structured logging verbosity: `debug`, `info`, `warn`, `error`. |
 
 ---
 
@@ -262,7 +262,7 @@ TOKEN=$(curl -s -X POST http://localhost:8080/v1/auth/login \
 2. **Zero-Trust Default Deny**:
    All communication paths without an explicit `ALLOW` rule are denied by default with detailed explanatory diagnostic logging.
 3. **Strict Peer Verification**:
-   Workloads present X.509 SVIDs over TLS 1.3. SAN URI matchers validate trust domains (`spiffe://prod.acme.securemesh/*`) before traffic is passed to the application.
+   Workloads present X.509 SVIDs over TLS 1.3. SAN URI matchers validate trust domains (`spiffe://prod.acme.bastioneq/*`) before traffic is passed to the application.
 4. **Least-Privilege Containerization**:
    All container images run under non-root service accounts (`UID 10001:10001`) with read-only root filesystems and dropped Linux capabilities.
 
@@ -278,5 +278,5 @@ go test -race -v ./...
 cd web && npm run build
 
 # Lint Helm charts
-helm lint deployments/helm/securemesh
+helm lint deployments/helm/bastioneq
 ```

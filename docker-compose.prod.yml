@@ -1,19 +1,19 @@
 services:
   postgres:
     image: postgres:15-alpine
-    container_name: securemesh-postgres-prod
+    container_name: bastioneq-postgres-prod
     restart: always
     environment:
-      POSTGRES_DB: ${SECUREMESH_DB_NAME}
-      POSTGRES_USER: ${SECUREMESH_DB_USER}
-      POSTGRES_PASSWORD: ${SECUREMESH_DB_PASSWORD}
+      POSTGRES_DB: ${BASTIONEQ_DB_NAME}
+      POSTGRES_USER: ${BASTIONEQ_DB_USER}
+      POSTGRES_PASSWORD: ${BASTIONEQ_DB_PASSWORD}
     ports:
       - "127.0.0.1:5432:5432" # Bind only to localhost for defense-in-depth
     volumes:
       - postgres_prod_data:/var/lib/postgresql/data
       - ./migrations/000001_initial_schema.up.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${SECUREMESH_DB_USER} -d ${SECUREMESH_DB_NAME}"]
+      test: ["CMD-SHELL", "pg_isready -U ${BASTIONEQ_DB_USER} -d ${BASTIONEQ_DB_NAME}"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -26,31 +26,31 @@ services:
           cpus: '0.5'
           memory: 512M
     networks:
-      - securemesh-prod-net
+      - bastioneq-prod-net
 
   controlplane:
     build:
       context: .
       dockerfile: Dockerfile.controlplane
-    container_name: securemesh-controlplane-prod
+    container_name: bastioneq-controlplane-prod
     restart: always
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      SECUREMESH_ENV: production
-      SECUREMESH_SERVER_PORT: 8080
-      SECUREMESH_SERVER_HOST: 0.0.0.0
-      SECUREMESH_DB_BACKEND: postgres
-      SECUREMESH_DB_HOST: postgres
-      SECUREMESH_DB_PORT: 5432
-      SECUREMESH_DB_USER: ${SECUREMESH_DB_USER}
-      SECUREMESH_DB_PASSWORD: ${SECUREMESH_DB_PASSWORD}
-      SECUREMESH_DB_NAME: ${SECUREMESH_DB_NAME}
-      SECUREMESH_DB_SSLMODE: ${SECUREMESH_DB_SSLMODE:-require}
-      SECUREMESH_JWT_SECRET: ${SECUREMESH_JWT_SECRET}
-      SECUREMESH_JWT_ISSUER: ${SECUREMESH_JWT_ISSUER:-securemesh-auth}
-      SECUREMESH_CORS_ALLOWED_ORIGINS: ${SECUREMESH_CORS_ALLOWED_ORIGINS}
+      BASTIONEQ_ENV: production
+      BASTIONEQ_SERVER_PORT: 8080
+      BASTIONEQ_SERVER_HOST: 0.0.0.0
+      BASTIONEQ_DB_BACKEND: postgres
+      BASTIONEQ_DB_HOST: postgres
+      BASTIONEQ_DB_PORT: 5432
+      BASTIONEQ_DB_USER: ${BASTIONEQ_DB_USER}
+      BASTIONEQ_DB_PASSWORD: ${BASTIONEQ_DB_PASSWORD}
+      BASTIONEQ_DB_NAME: ${BASTIONEQ_DB_NAME}
+      BASTIONEQ_DB_SSLMODE: ${BASTIONEQ_DB_SSLMODE:-require}
+      BASTIONEQ_JWT_SECRET: ${BASTIONEQ_JWT_SECRET}
+      BASTIONEQ_JWT_ISSUER: ${BASTIONEQ_JWT_ISSUER:-bastioneq-auth}
+      BASTIONEQ_CORS_ALLOWED_ORIGINS: ${BASTIONEQ_CORS_ALLOWED_ORIGINS}
     ports:
       - "8080:8080"
     healthcheck:
@@ -68,13 +68,13 @@ services:
           cpus: '0.25'
           memory: 256M
     networks:
-      - securemesh-prod-net
+      - bastioneq-prod-net
 
   dashboard:
     build:
       context: ./web
       dockerfile: Dockerfile
-    container_name: securemesh-dashboard-prod
+    container_name: bastioneq-dashboard-prod
     restart: always
     depends_on:
       controlplane:
@@ -93,12 +93,12 @@ services:
           cpus: '1.0'
           memory: 512M
     networks:
-      - securemesh-prod-net
+      - bastioneq-prod-net
 
 volumes:
   postgres_prod_data:
     driver: local
 
 networks:
-  securemesh-prod-net:
+  bastioneq-prod-net:
     driver: bridge

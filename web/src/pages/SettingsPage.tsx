@@ -554,8 +554,8 @@ export default function SettingsPage({ orgName, userEmail, fullName, role, plan 
                 </div>
                 <div className="flex items-center justify-between py-2">
                   <span className="text-slate-500">Support Desk</span>
-                  <a href="mailto:support@securemesh.io" className="text-indigo-400 hover:text-indigo-300 text-xs transition-colors">
-                    support@securemesh.io
+                  <a href="mailto:support@bastioneq.io" className="text-indigo-400 hover:text-indigo-300 text-xs transition-colors">
+                    support@bastioneq.io
                   </a>
                 </div>
               </div>

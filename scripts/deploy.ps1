@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
-    SecureMesh Windows/PowerShell Deployment & Health Probe Orchestrator
+    BastionEQ Windows/PowerShell Deployment & Health Probe Orchestrator
 .DESCRIPTION
-    Builds, configures, and launches the SecureMesh infrastructure using Docker Compose
+    Builds, configures, and launches the BastionEQ infrastructure using Docker Compose
     and verifies PostgreSQL and Control Plane health probe endpoints.
 #>
 [CmdletBinding()]
@@ -19,7 +19,7 @@ $rootDir = Split-Path -Parent $scriptDir
 Set-Location $rootDir
 
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "  SecureMesh - Production Readiness & Deployment Pipeline " -ForegroundColor Cyan
+Write-Host "  BastionEQ - Production Readiness & Deployment Pipeline " -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
 # 1. Environment Verification
@@ -113,7 +113,7 @@ if (-not $healthy) {
     Write-Host "[-] Check logs via: $composeTool -f $composeFile logs" -ForegroundColor Red
 } else {
     Write-Host "==========================================================" -ForegroundColor Green
-    Write-Host "  SecureMesh Deployment Complete and Operational!         " -ForegroundColor Green
+    Write-Host "  BastionEQ Deployment Complete and Operational!         " -ForegroundColor Green
     Write-Host "  Control Plane:      http://localhost:8080                " -ForegroundColor Cyan
     Write-Host "  Web Dashboard:      http://localhost:3000                " -ForegroundColor Cyan
     Write-Host "  Liveness Endpoint:  http://localhost:8080/healthz        " -ForegroundColor DarkCyan

@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/securemesh/securemesh/internal/models"
+	"github.com/bastioneq/bastioneq/internal/models"
 	"golang.org/x/crypto/argon2"
 )
 
@@ -27,7 +27,7 @@ var (
 	ErrForbidden      = errors.New("permission denied for current role")
 )
 
-// Claims represents authenticated caller claims in SecureMesh.
+// Claims represents authenticated caller claims in BastionEQ.
 type Claims struct {
 	JTI             string `json:"jti,omitempty"`
 	UserID          string `json:"sub"`
@@ -53,7 +53,7 @@ func NewTokenManager(secret string, issuer string) (*TokenManager, error) {
 		return nil, errors.New("JWT secret must be at least 32 characters")
 	}
 	if issuer == "" {
-		issuer = "securemesh-auth"
+		issuer = "bastioneq-auth"
 	}
 	return &TokenManager{
 		secret:  []byte(secret),

@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/securemesh/securemesh/internal/auth"
+	"github.com/bastioneq/bastioneq/internal/auth"
 )
 
 type authContextKey string
