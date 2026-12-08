@@ -117,7 +117,7 @@ func (h *PolicyHandler) CreatePolicy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.store.CreatePolicy(r.Context(), pol); err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to persist policy: "+err.Error())
+		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to persist policy")
 		return
 	}
 
@@ -318,12 +318,12 @@ func (h *PolicyHandler) UpdatePolicy(w http.ResponseWriter, r *http.Request, pol
 	}
 
 	if err := h.store.CreatePolicyVersion(r.Context(), pv); err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to record policy version: "+err.Error())
+		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to record policy version")
 		return
 	}
 
 	if err := h.store.UpdatePolicy(r.Context(), pol); err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to update policy: "+err.Error())
+		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to update policy")
 		return
 	}
 
@@ -375,7 +375,7 @@ func (h *PolicyHandler) CompilePolicy(w http.ResponseWriter, r *http.Request, po
 	versionStr := fmt.Sprintf("v%d", pol.CurrentVersion)
 	bundle, err := h.translator.Compile(pol.OrganizationID, pol.EnvironmentID, versionStr, env.TrustDomain, pol.Rules)
 	if err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "COMPILATION_ERROR", "Envoy xDS compilation failed: "+err.Error())
+		WriteError(w, r, http.StatusInternalServerError, "COMPILATION_ERROR", "Envoy xDS compilation failed")
 		return
 	}
 
@@ -519,7 +519,7 @@ func (h *PolicyHandler) DeployPolicy(w http.ResponseWriter, r *http.Request, pol
 	versionStr := fmt.Sprintf("v%d", pol.CurrentVersion)
 	bundle, err := h.translator.Compile(pol.OrganizationID, pol.EnvironmentID, versionStr, env.TrustDomain, pol.Rules)
 	if err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "COMPILATION_ERROR", "Envoy compilation failed: "+err.Error())
+		WriteError(w, r, http.StatusInternalServerError, "COMPILATION_ERROR", "Envoy compilation failed")
 		return
 	}
 
@@ -645,7 +645,7 @@ func (h *PolicyHandler) RollbackPolicy(w http.ResponseWriter, r *http.Request, p
 	versionStr := fmt.Sprintf("v%d-rollback", target.Version)
 	bundle, err := h.translator.Compile(pol.OrganizationID, pol.EnvironmentID, versionStr, env.TrustDomain, target.Rules)
 	if err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "COMPILATION_ERROR", "Envoy compilation failed during rollback: "+err.Error())
+		WriteError(w, r, http.StatusInternalServerError, "COMPILATION_ERROR", "Envoy compilation failed during rollback")
 		return
 	}
 
@@ -654,7 +654,7 @@ func (h *PolicyHandler) RollbackPolicy(w http.ResponseWriter, r *http.Request, p
 	pol.CurrentVersion = target.Version
 	pol.Status = "rolled_back"
 	if err := h.store.UpdatePolicy(r.Context(), pol); err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to update policy: "+err.Error())
+		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to update policy during rollback")
 		return
 	}
 

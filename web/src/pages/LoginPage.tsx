@@ -32,6 +32,7 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
   };
 
   const fillDemo = () => {
+    if (!import.meta.env.DEV) return;
     setEmail('admin@acme.com');
     setPassword('admin123');
   };
@@ -112,17 +113,19 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
             </button>
           </form>
 
-          {/* Demo auto-fill */}
-          <div className="mt-4 pt-4 border-t border-slate-700">
-            <p className="text-xs text-slate-600 text-center mb-2">Development access</p>
-            <button
-              type="button"
-              onClick={fillDemo}
-              className="w-full text-xs py-2 px-3 rounded-md bg-slate-800 border border-slate-600 text-slate-400 hover:text-slate-200 hover:border-slate-500 transition-colors"
-            >
-              Fill admin credentials
-            </button>
-          </div>
+          {/* Demo auto-fill (stripped from production builds) */}
+          {import.meta.env.DEV && (
+            <div className="mt-4 pt-4 border-t border-slate-700">
+              <p className="text-xs text-slate-600 text-center mb-2">Development access</p>
+              <button
+                type="button"
+                onClick={fillDemo}
+                className="w-full text-xs py-2 px-3 rounded-md bg-slate-800 border border-slate-600 text-slate-400 hover:text-slate-200 hover:border-slate-500 transition-colors"
+              >
+                Fill admin credentials
+              </button>
+            </div>
+          )}
         </div>
 
         <p className="text-center text-xs text-slate-700 mt-6">

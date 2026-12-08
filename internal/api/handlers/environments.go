@@ -151,7 +151,11 @@ func (h *EnvironmentHandler) GetEnvironment(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	env, err := h.store.GetEnvironment(r.Context(), claims.OrganizationID, envID)
+	lookupOrgID := claims.OrganizationID
+	if claims.IsPlatformAdmin {
+		lookupOrgID = ""
+	}
+	env, err := h.store.GetEnvironment(r.Context(), lookupOrgID, envID)
 	if err != nil {
 		if errors.Is(err, database.ErrNotFound) || errors.Is(err, database.ErrAccessDenied) {
 			WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Environment not found")
@@ -189,7 +193,11 @@ func (h *EnvironmentHandler) UpdateEnvironment(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	env, err := h.store.GetEnvironment(r.Context(), claims.OrganizationID, envID)
+	lookupOrgID := claims.OrganizationID
+	if claims.IsPlatformAdmin {
+		lookupOrgID = ""
+	}
+	env, err := h.store.GetEnvironment(r.Context(), lookupOrgID, envID)
 	if err != nil {
 		if errors.Is(err, database.ErrNotFound) || errors.Is(err, database.ErrAccessDenied) {
 			WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Environment not found")
@@ -240,7 +248,11 @@ func (h *EnvironmentHandler) DeleteEnvironment(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	env, err := h.store.GetEnvironment(r.Context(), claims.OrganizationID, envID)
+	lookupOrgID := claims.OrganizationID
+	if claims.IsPlatformAdmin {
+		lookupOrgID = ""
+	}
+	env, err := h.store.GetEnvironment(r.Context(), lookupOrgID, envID)
 	if err != nil {
 		if errors.Is(err, database.ErrNotFound) || errors.Is(err, database.ErrAccessDenied) {
 			WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Environment not found")

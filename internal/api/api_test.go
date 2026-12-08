@@ -62,10 +62,12 @@ func TestHealthEndpoints(t *testing.T) {
 
 func TestOrganizationLifecycleAndCrossTenantIsolation(t *testing.T) {
 	server, _, tm := setupTestServer(t)
+	platformToken, _ := tm.GenerateToken("root", "", models.RolePlatformAdmin, true, time.Hour)
 
 	// 1. Create Organization A
 	orgAPayload := []byte(`{"name":"Acme Corp","slug":"acme-corp","plan":"business"}`)
 	req := httptest.NewRequest(http.MethodPost, "/v1/organizations", bytes.NewReader(orgAPayload))
+	req.Header.Set("Authorization", "Bearer "+platformToken)
 	rec := httptest.NewRecorder()
 	server.Handler().ServeHTTP(rec, req)
 
@@ -81,6 +83,7 @@ func TestOrganizationLifecycleAndCrossTenantIsolation(t *testing.T) {
 	// 2. Create Organization B
 	orgBPayload := []byte(`{"name":"Beta Industries","slug":"beta-ind","plan":"starter"}`)
 	req = httptest.NewRequest(http.MethodPost, "/v1/organizations", bytes.NewReader(orgBPayload))
+	req.Header.Set("Authorization", "Bearer "+platformToken)
 	rec = httptest.NewRecorder()
 	server.Handler().ServeHTTP(rec, req)
 
@@ -95,6 +98,7 @@ func TestOrganizationLifecycleAndCrossTenantIsolation(t *testing.T) {
 
 	// 3. Duplicate Slug check
 	req = httptest.NewRequest(http.MethodPost, "/v1/organizations", bytes.NewReader(orgAPayload))
+	req.Header.Set("Authorization", "Bearer "+platformToken)
 	rec = httptest.NewRecorder()
 	server.Handler().ServeHTTP(rec, req)
 
@@ -126,7 +130,6 @@ func TestOrganizationLifecycleAndCrossTenantIsolation(t *testing.T) {
 	}
 
 	// 7. Platform Admin can inspect Org B
-	platformToken, _ := tm.GenerateToken("root", "", models.RolePlatformAdmin, true, time.Hour)
 	req = httptest.NewRequest(http.MethodGet, "/v1/organizations/"+orgB.ID, nil)
 	req.Header.Set("Authorization", "Bearer "+platformToken)
 	rec = httptest.NewRecorder()
@@ -139,10 +142,12 @@ func TestOrganizationLifecycleAndCrossTenantIsolation(t *testing.T) {
 
 func TestEnvironmentAuthorizationAndRBAC(t *testing.T) {
 	server, _, tm := setupTestServer(t)
+	platformToken, _ := tm.GenerateToken("root", "", models.RolePlatformAdmin, true, time.Hour)
 
 	// Create Organization
 	orgPayload := []byte(`{"name":"CyberCorp","slug":"cybercorp"}`)
 	req := httptest.NewRequest(http.MethodPost, "/v1/organizations", bytes.NewReader(orgPayload))
+	req.Header.Set("Authorization", "Bearer "+platformToken)
 	rec := httptest.NewRecorder()
 	server.Handler().ServeHTTP(rec, req)
 	var org models.Organization
@@ -193,10 +198,12 @@ func TestEnvironmentAuthorizationAndRBAC(t *testing.T) {
 
 func TestWorkloadAndPolicyLifecycle(t *testing.T) {
 	server, _, tm := setupTestServer(t)
+	platformToken, _ := tm.GenerateToken("root", "", models.RolePlatformAdmin, true, time.Hour)
 
 	// 1. Setup Organization & Environment
 	orgPayload := []byte(`{"name":"Fintech Security","slug":"fintech-sec"}`)
 	req := httptest.NewRequest(http.MethodPost, "/v1/organizations", bytes.NewReader(orgPayload))
+	req.Header.Set("Authorization", "Bearer "+platformToken)
 	rec := httptest.NewRecorder()
 	server.Handler().ServeHTTP(rec, req)
 	var org models.Organization
@@ -325,10 +332,12 @@ func TestWorkloadAndPolicyLifecycle(t *testing.T) {
 
 func TestAuditLogGeneration(t *testing.T) {
 	server, _, tm := setupTestServer(t)
+	platformToken, _ := tm.GenerateToken("root", "", models.RolePlatformAdmin, true, time.Hour)
 
 	// Create Organization
 	orgPayload := []byte(`{"name":"AuditCo","slug":"auditco"}`)
 	req := httptest.NewRequest(http.MethodPost, "/v1/organizations", bytes.NewReader(orgPayload))
+	req.Header.Set("Authorization", "Bearer "+platformToken)
 	rec := httptest.NewRecorder()
 	server.Handler().ServeHTTP(rec, req)
 	var org models.Organization
@@ -375,8 +384,10 @@ func TestSecurityRejectionsAndValidation(t *testing.T) {
 	}
 
 	// 2. Setup Tenant A
+	platformToken, _ := tm.GenerateToken("root", "", models.RolePlatformAdmin, true, time.Hour)
 	orgAPayload := []byte(`{"name":"Tenant Alpha","slug":"tenant-alpha"}`)
 	req = httptest.NewRequest(http.MethodPost, "/v1/organizations", bytes.NewReader(orgAPayload))
+	req.Header.Set("Authorization", "Bearer "+platformToken)
 	rec = httptest.NewRecorder()
 	server.Handler().ServeHTTP(rec, req)
 	var orgA models.Organization
@@ -395,6 +406,7 @@ func TestSecurityRejectionsAndValidation(t *testing.T) {
 	// 3. Setup Tenant B
 	orgBPayload := []byte(`{"name":"Tenant Beta","slug":"tenant-beta"}`)
 	req = httptest.NewRequest(http.MethodPost, "/v1/organizations", bytes.NewReader(orgBPayload))
+	req.Header.Set("Authorization", "Bearer "+platformToken)
 	rec = httptest.NewRecorder()
 	server.Handler().ServeHTTP(rec, req)
 	var orgB models.Organization

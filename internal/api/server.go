@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -37,10 +38,15 @@ func NewServer(cfg *config.Config, store database.Store, tokenManager *auth.Toke
 	mux := http.NewServeMux()
 	s.registerRoutes(mux)
 
-	// Apply outer middlewares: size limiter -> correlation & panic recovery & logging
+	// Apply outer middlewares:
+	// Security Headers -> CORS Allowlist -> Global Rate Limit -> Size Limit -> Correlation/Recovery/Logging
+	globalLimiter := middleware.NewRateLimiter(1000, time.Minute)
 	var rootHandler http.Handler = mux
 	rootHandler = middleware.RequestSizeLimiter(cfg.Server.MaxBodyBytes)(rootHandler)
 	rootHandler = middleware.CorrelationMiddleware(logger)(rootHandler)
+	rootHandler = globalLimiter.Middleware("api")(rootHandler)
+	rootHandler = middleware.CORSMiddleware(cfg.Security.CORSAllowedOrigins)(rootHandler)
+	rootHandler = middleware.SecurityHeadersMiddleware()(rootHandler)
 
 	s.httpServer = &http.Server{
 		Addr:           fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port),
@@ -64,17 +70,27 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	agentH := handlers.NewAgentHandler(s.store)
 	telemetryH := handlers.NewTelemetryHandler(s.store)
 
+	authMiddleware := middleware.AuthMiddleware(s.tokenManager)
+	authRateLimit := middleware.NewRateLimiter(25, time.Minute).Middleware("auth")
+
 	// Public Health Probes
 	mux.HandleFunc("/healthz", healthH.Liveness)
 	mux.HandleFunc("/readyz", healthH.Readiness)
 
-	// Authentication Endpoints
-	mux.HandleFunc("/v1/auth/register", authH.Register)
-	mux.HandleFunc("/v1/auth/login", authH.Login)
+	// Authentication Endpoints (Rate-limited)
+	mux.Handle("/v1/auth/register", authRateLimit(http.HandlerFunc(authH.Register)))
+	mux.Handle("/v1/auth/login", authRateLimit(http.HandlerFunc(authH.Login)))
 	mux.HandleFunc("/v1/auth/roles", authH.ListRoles)
+	mux.HandleFunc("/v1/auth/logout", func(w http.ResponseWriter, r *http.Request) {
+		authMiddleware(http.HandlerFunc(authH.Logout)).ServeHTTP(w, r)
+	})
 
-	// Public Auth Helper (Issues tokens for development/testing - backward compatibility)
+	// Legacy Dev Token Minting Helper: strictly disabled unless non-production AND explicitly opted in via env
 	mux.HandleFunc("/v1/auth/token", func(w http.ResponseWriter, r *http.Request) {
+		if s.cfg.Environment == "production" || !strings.EqualFold(os.Getenv("SECUREMESH_ENABLE_DEV_TOKEN_MINT"), "true") {
+			handlers.WriteError(w, r, http.StatusForbidden, "ENDPOINT_DISABLED", "Direct token minting is disabled; use /v1/auth/login")
+			return
+		}
 		if r.Method != http.MethodPost {
 			handlers.WriteError(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Only POST allowed")
 			return
@@ -98,7 +114,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 
 		token, err := s.tokenManager.GenerateToken(req.UserID, req.OrganizationID, req.Role, req.IsPlatformAdmin, 24*time.Hour)
 		if err != nil {
-			handlers.WriteError(w, r, http.StatusInternalServerError, "TOKEN_ERROR", err.Error())
+			handlers.WriteError(w, r, http.StatusInternalServerError, "TOKEN_ERROR", "Failed to issue token")
 			return
 		}
 
@@ -109,8 +125,6 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 		})
 	})
 
-	authMiddleware := middleware.AuthMiddleware(s.tokenManager)
-
 	// User Profile & Role Switching
 	mux.HandleFunc("/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
 		authMiddleware(http.HandlerFunc(authH.Me)).ServeHTTP(w, r)
@@ -119,11 +133,11 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 		authMiddleware(http.HandlerFunc(authH.SwitchRole)).ServeHTTP(w, r)
 	})
 
-	// Organizations
+	// Organizations (Creation requires authenticated Platform Administrator; self-service users register via /v1/auth/register)
 	mux.HandleFunc("/v1/organizations", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost:
-			orgH.CreateOrganization(w, r)
+			authMiddleware(middleware.RequirePlatformAdmin()(http.HandlerFunc(orgH.CreateOrganization))).ServeHTTP(w, r)
 		case http.MethodGet:
 			authMiddleware(http.HandlerFunc(orgH.ListOrganizations)).ServeHTTP(w, r)
 		default:
@@ -231,8 +245,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 		mux.ServeHTTP(w, r)
 	})
 
-	// Invitations (Public acceptance / landing)
-	mux.HandleFunc("/v1/invitations/", func(w http.ResponseWriter, r *http.Request) {
+	// Invitations (Public acceptance / landing - rate-limited)
+	mux.Handle("/v1/invitations/", authRateLimit(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/v1/invitations/")
 		parts := strings.Split(path, "/")
 		if len(parts) == 0 || parts[0] == "" {
@@ -268,7 +282,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 		}
 
 		handlers.WriteError(w, r, http.StatusNotFound, "NOT_FOUND", "Endpoint not found")
-	})
+	})))
 
 	// Environments
 	mux.HandleFunc("/v1/environments", func(w http.ResponseWriter, r *http.Request) {
@@ -448,7 +462,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/v1/security/events", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost:
-			authMiddleware(http.HandlerFunc(telemetryH.RecordSecurityEvent)).ServeHTTP(w, r)
+			authMiddleware(middleware.RequirePermission(auth.PermWorkloadWrite)(http.HandlerFunc(telemetryH.RecordSecurityEvent))).ServeHTTP(w, r)
 		case http.MethodGet:
 			authMiddleware(middleware.RequirePermission(auth.PermAuditRead)(http.HandlerFunc(telemetryH.ListSecurityEvents))).ServeHTTP(w, r)
 		default:

@@ -161,7 +161,7 @@ func (h *AgentHandler) GetConfig(w http.ResponseWriter, r *http.Request, workloa
 	versionStr := fmt.Sprintf("v%d.0", highestVersion)
 	bundle, err := h.translator.Compile(wld.OrganizationID, wld.EnvironmentID, versionStr, env.TrustDomain, activeRules)
 	if err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "COMPILATION_ERROR", "Failed to compile Envoy configuration: "+err.Error())
+		WriteError(w, r, http.StatusInternalServerError, "COMPILATION_ERROR", "Failed to compile Envoy configuration")
 		return
 	}
 

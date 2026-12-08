@@ -10,34 +10,41 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/securemesh/securemesh/internal/models"
+	"golang.org/x/crypto/argon2"
 )
 
 var (
 	ErrInvalidToken   = errors.New("invalid or malformed token")
 	ErrTokenExpired   = errors.New("token has expired")
+	ErrTokenRevoked   = errors.New("token has been revoked")
 	ErrUnauthorized   = errors.New("unauthorized")
 	ErrForbidden      = errors.New("permission denied for current role")
 )
 
 // Claims represents authenticated caller claims in SecureMesh.
 type Claims struct {
-	UserID         string    `json:"sub"`
-	OrganizationID string    `json:"org_id,omitempty"`
-	Role           string    `json:"role"`
-	IsPlatformAdmin bool     `json:"is_platform_admin"`
-	IssuedAt       int64     `json:"iat"`
-	ExpiresAt      int64     `json:"exp"`
-	Issuer         string    `json:"iss"`
+	JTI             string `json:"jti,omitempty"`
+	UserID          string `json:"sub"`
+	OrganizationID  string `json:"org_id,omitempty"`
+	Role            string `json:"role"`
+	IsPlatformAdmin bool   `json:"is_platform_admin"`
+	IssuedAt        int64  `json:"iat"`
+	ExpiresAt       int64  `json:"exp"`
+	Issuer          string `json:"iss"`
 }
 
-// TokenManager handles generation and cryptographic verification of JWT tokens.
+// TokenManager handles generation, cryptographic verification, and revocation of JWT tokens.
 type TokenManager struct {
-	secret []byte
-	issuer string
+	secret  []byte
+	issuer  string
+	mu      sync.RWMutex
+	revoked map[string]int64 // jti -> expiry unix timestamp
 }
 
 // NewTokenManager initializes a JWT manager with a verified secret.
@@ -49,15 +56,20 @@ func NewTokenManager(secret string, issuer string) (*TokenManager, error) {
 		issuer = "securemesh-auth"
 	}
 	return &TokenManager{
-		secret: []byte(secret),
-		issuer: issuer,
+		secret:  []byte(secret),
+		issuer:  issuer,
+		revoked: make(map[string]int64),
 	}, nil
 }
 
-// GenerateToken creates an HMAC-SHA256 signed JWT.
+// GenerateToken creates an HMAC-SHA256 signed JWT with a unique JTI.
 func (tm *TokenManager) GenerateToken(userID string, orgID string, role string, isPlatformAdmin bool, ttl time.Duration) (string, error) {
 	now := time.Now().UTC()
+	jtiBytes := make([]byte, 16)
+	_, _ = rand.Read(jtiBytes)
+
 	claims := Claims{
+		JTI:             hex.EncodeToString(jtiBytes),
 		UserID:          userID,
 		OrganizationID:  orgID,
 		Role:            role,
@@ -84,10 +96,25 @@ func (tm *TokenManager) GenerateToken(userID string, orgID string, role string, 
 	return payload + "." + signature, nil
 }
 
-// VerifyToken validates the cryptographic signature and expiration of a JWT.
+// VerifyToken validates header algorithm, cryptographic signature, issuer, expiration, and revocation status.
 func (tm *TokenManager) VerifyToken(tokenString string) (*Claims, error) {
 	parts := strings.Split(tokenString, ".")
 	if len(parts) != 3 {
+		return nil, ErrInvalidToken
+	}
+
+	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return nil, ErrInvalidToken
+	}
+	var header struct {
+		Alg string `json:"alg"`
+		Typ string `json:"typ"`
+	}
+	if err := json.Unmarshal(headerBytes, &header); err != nil {
+		return nil, ErrInvalidToken
+	}
+	if header.Alg != "HS256" || (header.Typ != "" && !strings.EqualFold(header.Typ, "JWT")) {
 		return nil, ErrInvalidToken
 	}
 
@@ -115,29 +142,88 @@ func (tm *TokenManager) VerifyToken(tokenString string) (*Claims, error) {
 		return nil, ErrInvalidToken
 	}
 
+	if claims.Issuer != "" && claims.Issuer != tm.issuer {
+		return nil, ErrInvalidToken
+	}
+
 	if time.Now().UTC().Unix() > claims.ExpiresAt {
 		return nil, ErrTokenExpired
+	}
+
+	if claims.JTI != "" && tm.IsRevoked(claims.JTI) {
+		return nil, ErrTokenRevoked
 	}
 
 	return &claims, nil
 }
 
-// HashPassword hashes a user password with a cryptographically secure random salt using SHA-256 rounds.
+// RevokeToken marks a valid JWT's JTI as revoked until its natural expiration.
+func (tm *TokenManager) RevokeToken(tokenString string) error {
+	claims, err := tm.VerifyToken(tokenString)
+	if err != nil {
+		if errors.Is(err, ErrTokenRevoked) || errors.Is(err, ErrTokenExpired) {
+			return nil
+		}
+		return err
+	}
+	if claims.JTI == "" {
+		return nil
+	}
+
+	now := time.Now().UTC().Unix()
+	tm.mu.Lock()
+	defer tm.mu.Unlock()
+	// Prune expired revocations opportunistically
+	for k, exp := range tm.revoked {
+		if exp < now {
+			delete(tm.revoked, k)
+		}
+	}
+	tm.revoked[claims.JTI] = claims.ExpiresAt
+	return nil
+}
+
+// IsRevoked checks if a token ID (JTI) has been explicitly revoked.
+func (tm *TokenManager) IsRevoked(jti string) bool {
+	if jti == "" {
+		return false
+	}
+	now := time.Now().UTC().Unix()
+	tm.mu.RLock()
+	exp, exists := tm.revoked[jti]
+	tm.mu.RUnlock()
+	if !exists {
+		return false
+	}
+	return exp >= now
+}
+
+const (
+	argon2Time    uint32 = 3
+	argon2Memory  uint32 = 64 * 1024 // 64 MiB
+	argon2Threads uint8  = 2
+	argon2KeyLen  uint32 = 32
+)
+
+// HashPassword hashes a password using OWASP-recommended Argon2id with a 16-byte CSPRNG salt.
 func HashPassword(password string) (string, error) {
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	h := sha256.New()
-	h.Write(salt)
-	h.Write([]byte(password))
-	hash := h.Sum(nil)
-
-	return hex.EncodeToString(salt) + ":" + hex.EncodeToString(hash), nil
+	hash := argon2.IDKey([]byte(password), salt, argon2Time, argon2Memory, argon2Threads, argon2KeyLen)
+	b64Salt := base64.RawStdEncoding.EncodeToString(salt)
+	b64Hash := base64.RawStdEncoding.EncodeToString(hash)
+	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
+		argon2.Version, argon2Memory, argon2Time, argon2Threads, b64Salt, b64Hash), nil
 }
 
-// VerifyPassword verifies a password against a salt:hash string.
+// VerifyPassword verifies a password against an Argon2id PHC string (or legacy dev salt:sha256).
 func VerifyPassword(password, stored string) bool {
+	if strings.HasPrefix(stored, "$argon2id$") {
+		return verifyArgon2id(password, stored)
+	}
+	// Legacy fallback only for pre-seeded dev/test records
 	parts := strings.Split(stored, ":")
 	if len(parts) != 2 {
 		return false
@@ -156,6 +242,50 @@ func VerifyPassword(password, stored string) bool {
 	h.Write([]byte(password))
 	actualHash := h.Sum(nil)
 
+	return subtle.ConstantTimeCompare(actualHash, expectedHash) == 1
+}
+
+func verifyArgon2id(password, encoded string) bool {
+	parts := strings.Split(encoded, "$")
+	if len(parts) != 6 || parts[1] != "argon2id" {
+		return false
+	}
+	var version int
+	if _, err := fmt.Sscanf(parts[2], "v=%d", &version); err != nil || version != argon2.Version {
+		return false
+	}
+	var mem, iter uint32
+	var threads uint8
+	for _, kv := range strings.Split(parts[3], ",") {
+		pair := strings.SplitN(kv, "=", 2)
+		if len(pair) != 2 {
+			return false
+		}
+		v, err := strconv.ParseUint(pair[1], 10, 32)
+		if err != nil {
+			return false
+		}
+		switch pair[0] {
+		case "m":
+			mem = uint32(v)
+		case "t":
+			iter = uint32(v)
+		case "p":
+			threads = uint8(v)
+		}
+	}
+	if mem == 0 || iter == 0 || threads == 0 {
+		return false
+	}
+	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
+	if err != nil {
+		return false
+	}
+	expectedHash, err := base64.RawStdEncoding.DecodeString(parts[5])
+	if err != nil {
+		return false
+	}
+	actualHash := argon2.IDKey([]byte(password), salt, iter, mem, threads, uint32(len(expectedHash)))
 	return subtle.ConstantTimeCompare(actualHash, expectedHash) == 1
 }
 

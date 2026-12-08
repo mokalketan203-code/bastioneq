@@ -10,9 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/securemesh/securemesh/internal/api/middleware"
@@ -31,14 +34,25 @@ func NewTelemetryHandler(store database.Store) *TelemetryHandler {
 
 // RecordSecurityEvent receives data-plane decisions and logs them with optional alert triggering.
 func (h *TelemetryHandler) RecordSecurityEvent(w http.ResponseWriter, r *http.Request) {
+	claims := middleware.GetClaims(r.Context())
+	if claims == nil {
+		WriteError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required")
+		return
+	}
+
 	var ev models.SecurityEvent
 	if err := ReadJSON(r, &ev); err != nil {
 		WriteError(w, r, http.StatusBadRequest, "INVALID_BODY", "Invalid security event payload")
 		return
 	}
 
-	claims := middleware.GetClaims(r.Context())
-	if ev.OrganizationID == "" && claims != nil {
+	if !claims.IsPlatformAdmin {
+		if ev.OrganizationID != "" && ev.OrganizationID != claims.OrganizationID {
+			WriteError(w, r, http.StatusForbidden, "FORBIDDEN", "Cannot submit security telemetry events for another organization")
+			return
+		}
+		ev.OrganizationID = claims.OrganizationID
+	} else if ev.OrganizationID == "" {
 		ev.OrganizationID = claims.OrganizationID
 	}
 
@@ -76,7 +90,7 @@ func (h *TelemetryHandler) RecordSecurityEvent(w http.ResponseWriter, r *http.Re
 	}
 
 	if err := h.store.RecordSecurityEvent(r.Context(), &ev); err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to record security event: "+err.Error())
+		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to record security event")
 		return
 	}
 
@@ -123,7 +137,7 @@ func (h *TelemetryHandler) ListSecurityEvents(w http.ResponseWriter, r *http.Req
 	// Fetch larger slice to accommodate in-memory post-filters
 	rawEvents, err := h.store.ListSecurityEvents(r.Context(), lookupOrgID, envID, 500)
 	if err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to list security events: "+err.Error())
+		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to list security events")
 		return
 	}
 
@@ -168,7 +182,7 @@ func (h *TelemetryHandler) GetSecurityStats(w http.ResponseWriter, r *http.Reque
 	envID := r.URL.Query().Get("environment_id")
 	rawEvents, err := h.store.ListSecurityEvents(r.Context(), lookupOrgID, envID, 1000)
 	if err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to calculate stats: "+err.Error())
+		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to calculate security stats")
 		return
 	}
 
@@ -255,7 +269,7 @@ func (h *TelemetryHandler) ListAuditEvents(w http.ResponseWriter, r *http.Reques
 
 	rawEvents, err := h.store.ListAuditEvents(r.Context(), lookupOrgID, 500)
 	if err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to list audit events: "+err.Error())
+		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to list audit events")
 		return
 	}
 
@@ -312,10 +326,15 @@ func (h *TelemetryHandler) ExportAuditEvents(w http.ResponseWriter, r *http.Requ
 	}
 
 	if format == "csv" {
-		org, orgErr := h.store.GetOrganization(r.Context(), lookupOrgID)
-		plan := "starter"
-		if orgErr == nil && org != nil && org.Plan != "" {
-			plan = org.Plan
+		plan := "enterprise"
+		if lookupOrgID != "" {
+			org, orgErr := h.store.GetOrganization(r.Context(), lookupOrgID)
+			plan = "starter"
+			if orgErr == nil && org != nil && org.Plan != "" {
+				plan = org.Plan
+			}
+		} else if !claims.IsPlatformAdmin {
+			plan = "starter"
 		}
 		if quotaErr := licensing.CheckAuditExportAllowed(plan); quotaErr != nil {
 			WriteError(w, r, http.StatusForbidden, "QUOTA_EXCEEDED", quotaErr.Error())
@@ -326,13 +345,16 @@ func (h *TelemetryHandler) ExportAuditEvents(w http.ResponseWriter, r *http.Requ
 	limit := 1000
 	if lStr := r.URL.Query().Get("limit"); lStr != "" {
 		if l, err := strconv.Atoi(lStr); err == nil && l > 0 {
+			if l > 5000 {
+				l = 5000
+			}
 			limit = l
 		}
 	}
 
 	rawEvents, err := h.store.ListAuditEvents(r.Context(), lookupOrgID, limit)
 	if err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to export audit events: "+err.Error())
+		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to export audit events")
 		return
 	}
 
@@ -378,17 +400,17 @@ func (h *TelemetryHandler) ExportAuditEvents(w http.ResponseWriter, r *http.Requ
 		for _, item := range exportItems {
 			payloadBytes, _ := json.Marshal(item.Payload)
 			_ = writer.Write([]string{
-				item.ID,
-				item.Timestamp.Format(time.RFC3339),
-				item.ActorID,
-				item.ActorRole,
-				item.Action,
-				item.ResourceType,
-				item.ResourceID,
-				item.IPAddress,
-				item.PayloadHash,
+				sanitizeCSVCell(item.ID),
+				sanitizeCSVCell(item.Timestamp.Format(time.RFC3339)),
+				sanitizeCSVCell(item.ActorID),
+				sanitizeCSVCell(item.ActorRole),
+				sanitizeCSVCell(item.Action),
+				sanitizeCSVCell(item.ResourceType),
+				sanitizeCSVCell(item.ResourceID),
+				sanitizeCSVCell(item.IPAddress),
+				sanitizeCSVCell(item.PayloadHash),
 				strconv.FormatBool(item.HashVerified),
-				string(payloadBytes),
+				sanitizeCSVCell(string(payloadBytes)),
 			})
 		}
 		writer.Flush()
@@ -425,7 +447,7 @@ func (h *TelemetryHandler) VerifyAuditIntegrity(w http.ResponseWriter, r *http.R
 
 	rawEvents, err := h.store.ListAuditEvents(r.Context(), lookupOrgID, 1000)
 	if err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to retrieve audit log: "+err.Error())
+		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to retrieve audit log")
 		return
 	}
 
@@ -482,11 +504,11 @@ func (h *TelemetryHandler) GetAlertWebhook(w http.ResponseWriter, r *http.Reques
 			})
 			return
 		}
-		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to retrieve webhook config: "+err.Error())
+		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to retrieve webhook configuration")
 		return
 	}
 
-	WriteJSON(w, http.StatusOK, cfg)
+	WriteJSON(w, http.StatusOK, redactWebhookConfig(cfg))
 }
 
 // SaveAlertWebhook updates or creates the SIEM alert webhook configuration.
@@ -516,9 +538,21 @@ func (h *TelemetryHandler) SaveAlertWebhook(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if req.WebhookURL != "" && !strings.HasPrefix(req.WebhookURL, "http://") && !strings.HasPrefix(req.WebhookURL, "https://") {
-		WriteError(w, r, http.StatusBadRequest, "VALIDATION_FAILED", "webhook_url must start with http:// or https://")
-		return
+	if req.WebhookURL != "" {
+		if err := validateSafeWebhookURL(req.WebhookURL); err != nil {
+			WriteError(w, r, http.StatusBadRequest, "INVALID_WEBHOOK_URL", err.Error())
+			return
+		}
+	}
+
+	// Preserve existing secret token if omitted in update request
+	if req.SecretToken == "" {
+		if existingCfg, err := h.store.GetAlertWebhook(r.Context(), lookupOrgID); err == nil && existingCfg != nil {
+			req.SecretToken = existingCfg.SecretToken
+			if req.ID == "" {
+				req.ID = existingCfg.ID
+			}
+		}
 	}
 
 	if req.ID == "" {
@@ -533,7 +567,7 @@ func (h *TelemetryHandler) SaveAlertWebhook(w http.ResponseWriter, r *http.Reque
 	}
 
 	if err := h.store.SaveAlertWebhook(r.Context(), &req); err != nil {
-		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to save webhook config: "+err.Error())
+		WriteError(w, r, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to save webhook configuration")
 		return
 	}
 
@@ -545,16 +579,17 @@ func (h *TelemetryHandler) SaveAlertWebhook(w http.ResponseWriter, r *http.Reque
 		ResourceType:   "alert_webhook",
 		ResourceID:     req.ID,
 		Payload: map[string]interface{}{
-			"enabled":       req.Enabled,
-			"webhook_url":   req.WebhookURL,
-			"events_filter": req.EventsFilter,
+			"enabled":           req.Enabled,
+			"webhook_url":       req.WebhookURL,
+			"events_filter":     req.EventsFilter,
+			"secret_configured": req.SecretToken != "",
 		},
 	})
 
-	WriteJSON(w, http.StatusOK, req)
+	WriteJSON(w, http.StatusOK, redactWebhookConfig(&req))
 }
 
-// TestAlertWebhook tests dispatching a synthetic security alert to the configured webhook.
+// TestAlertWebhook tests dispatching a synthetic security alert to the configured webhook with strict SSRF protection.
 func (h *TelemetryHandler) TestAlertWebhook(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.GetClaims(r.Context())
 	if claims == nil {
@@ -575,6 +610,11 @@ func (h *TelemetryHandler) TestAlertWebhook(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if err := validateSafeWebhookURL(cfg.WebhookURL); err != nil {
+		WriteError(w, r, http.StatusBadRequest, "INVALID_WEBHOOK_URL", err.Error())
+		return
+	}
+
 	testPayload := map[string]interface{}{
 		"event_type":      "SECURITY_ALERT_TEST",
 		"timestamp":       time.Now().UTC().Format(time.RFC3339),
@@ -590,8 +630,31 @@ func (h *TelemetryHandler) TestAlertWebhook(w http.ResponseWriter, r *http.Reque
 		},
 	}
 
-	// Deliver synthetic notification via HTTP POST if reachable
-	client := &http.Client{Timeout: 3 * time.Second}
+	// SSRF-hardened HTTP client: dialer blocks private/loopback/metadata IPs after DNS resolution & disables redirects.
+	ssrfSafeDialer := &net.Dialer{
+		Timeout: 3 * time.Second,
+		Control: func(network, address string, c syscall.RawConn) error {
+			host, _, splitErr := net.SplitHostPort(address)
+			if splitErr != nil {
+				return errors.New("blocked invalid target address")
+			}
+			ip := net.ParseIP(host)
+			if ip == nil || isRestrictedIP(ip) {
+				return errors.New("blocked connection to restricted or internal network address")
+			}
+			return nil
+		},
+	}
+	client := &http.Client{
+		Timeout: 3 * time.Second,
+		Transport: &http.Transport{
+			DialContext: ssrfSafeDialer.DialContext,
+		},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
 	pBytes, _ := json.Marshal(testPayload)
 	httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, cfg.WebhookURL, bytes.NewReader(pBytes))
 	delivered := false
@@ -604,9 +667,12 @@ func (h *TelemetryHandler) TestAlertWebhook(w http.ResponseWriter, r *http.Reque
 		resp, postErr := client.Do(httpReq)
 		if postErr == nil {
 			delivered = (resp.StatusCode >= 200 && resp.StatusCode < 300)
+			if !delivered {
+				deliveryError = fmt.Sprintf("Webhook endpoint returned HTTP %d", resp.StatusCode)
+			}
 			_ = resp.Body.Close()
 		} else {
-			deliveryError = postErr.Error()
+			deliveryError = "Webhook endpoint unreachable or rejected by SSRF network policy"
 		}
 	}
 
@@ -617,4 +683,73 @@ func (h *TelemetryHandler) TestAlertWebhook(w http.ResponseWriter, r *http.Reque
 		"delivery_error": deliveryError,
 		"payload":        testPayload,
 	})
+}
+
+func redactWebhookConfig(cfg *models.AlertWebhookConfig) models.AlertWebhookConfig {
+	out := *cfg
+	out.SecretConfigured = cfg.SecretToken != ""
+	out.SecretToken = ""
+	return out
+}
+
+func sanitizeCSVCell(v string) string {
+	if v == "" {
+		return v
+	}
+	switch v[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + v
+	}
+	return v
+}
+
+func validateSafeWebhookURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return errors.New("malformed webhook URL")
+	}
+	if !strings.EqualFold(u.Scheme, "https") {
+		return errors.New("webhook_url must use https://")
+	}
+	if u.User != nil {
+		return errors.New("webhook_url must not contain embedded credentials")
+	}
+	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if host == "" {
+		return errors.New("webhook_url must specify a valid hostname")
+	}
+	if host == "localhost" ||
+		strings.HasSuffix(host, ".localhost") ||
+		strings.HasSuffix(host, ".local") ||
+		strings.HasSuffix(host, ".internal") ||
+		strings.HasSuffix(host, ".arpa") {
+		return errors.New("webhook_url cannot target localhost or internal hostnames")
+	}
+	if ip := net.ParseIP(host); ip != nil && isRestrictedIP(ip) {
+		return errors.New("webhook_url cannot target private, loopback, or cloud metadata IP addresses")
+	}
+	return nil
+}
+
+func isRestrictedIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+	// Block CGNAT 100.64.0.0/10
+	if ip4 := ip.To4(); ip4 != nil {
+		if ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+			return true
+		}
+		// Block benchmark range 198.18.0.0/15 & metadata 169.254.0.0/16 explicitly
+		if ip4[0] == 198 && (ip4[1] == 18 || ip4[1] == 19) {
+			return true
+		}
+		if ip4[0] == 169 && ip4[1] == 254 {
+			return true
+		}
+	}
+	return false
 }

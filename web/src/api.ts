@@ -86,18 +86,11 @@ export const api = {
     return res;
   },
 
-  logout(): void {
+  async logout(): Promise<void> {
+    if (getSessionToken()) {
+      await request('/v1/auth/logout', { method: 'POST' }).catch(() => undefined);
+    }
     setSessionToken(null);
-  },
-
-  // Backward compatibility auth helper
-  async authenticate(userId: string, orgId: string, role: string, isPlatformAdmin = false): Promise<string> {
-    const res = await request<{ access_token: string }>('/v1/auth/token', {
-      method: 'POST',
-      body: JSON.stringify({ user_id: userId, organization_id: orgId, role, is_platform_admin: isPlatformAdmin }),
-    });
-    setSessionToken(res.access_token);
-    return res.access_token;
   },
 
   // Health

@@ -59,6 +59,7 @@ func (d DatabaseConfig) RedactedDSN() string {
 type SecurityConfig struct {
 	JWTSecret            string        `json:"-"` // Never serialized
 	TokenIssuer          string        `json:"token_issuer"`
+	CORSAllowedOrigins   []string      `json:"cors_allowed_origins,omitempty"`
 	MaxPolicyStaleness   time.Duration `json:"max_policy_staleness"`
 	AuditTamperDetection bool          `json:"audit_tamper_detection"`
 }
@@ -156,6 +157,17 @@ func LoadFromEnv() (*Config, error) {
 	if jwtSecret := os.Getenv("SECUREMESH_JWT_SECRET"); jwtSecret != "" {
 		cfg.Security.JWTSecret = jwtSecret
 	}
+	if jwtIssuer := os.Getenv("SECUREMESH_JWT_ISSUER"); jwtIssuer != "" {
+		cfg.Security.TokenIssuer = jwtIssuer
+	}
+	if corsEnv := os.Getenv("SECUREMESH_CORS_ALLOWED_ORIGINS"); corsEnv != "" {
+		for _, o := range strings.Split(corsEnv, ",") {
+			trimmed := strings.TrimSpace(o)
+			if trimmed != "" {
+				cfg.Security.CORSAllowedOrigins = append(cfg.Security.CORSAllowedOrigins, trimmed)
+			}
+		}
+	}
 
 	if logLevel := os.Getenv("SECUREMESH_LOG_LEVEL"); logLevel != "" {
 		cfg.Telemetry.LogLevel = strings.ToLower(logLevel)
@@ -201,8 +213,15 @@ func (c *Config) Validate() error {
 		if c.Security.JWTSecret == "insecure-dev-secret-change-in-production-32chars" {
 			return errors.New("default insecure development JWT secret cannot be used in production")
 		}
+		if strings.Contains(c.Security.JWTSecret, "replace_with") ||
+			strings.Contains(c.Security.JWTSecret, "change_in_real_prod") {
+			return errors.New("placeholder JWT secret cannot be used in production")
+		}
 		if c.Database.SSLMode == "disable" {
 			return errors.New("database SSLMode cannot be 'disable' in production")
+		}
+		if c.Database.Backend == "postgres" && strings.TrimSpace(c.Database.Password) == "" {
+			return errors.New("database password cannot be empty in production")
 		}
 	}
 

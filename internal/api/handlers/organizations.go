@@ -36,6 +36,12 @@ type CreateOrgRequest struct {
 }
 
 func (h *OrganizationHandler) CreateOrganization(w http.ResponseWriter, r *http.Request) {
+	claims := middleware.GetClaims(r.Context())
+	if claims == nil {
+		WriteError(w, r, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication required")
+		return
+	}
+
 	var req CreateOrgRequest
 	if err := ReadJSON(r, &req); err != nil {
 		WriteError(w, r, http.StatusBadRequest, "INVALID_REQUEST_BODY", "Malformed or unparseable JSON body")
@@ -58,6 +64,10 @@ func (h *OrganizationHandler) CreateOrganization(w http.ResponseWriter, r *http.
 		plan = strings.ToLower(req.Plan)
 		if plan != "starter" && plan != "business" && plan != "enterprise" {
 			WriteError(w, r, http.StatusBadRequest, "VALIDATION_FAILED", "Plan must be starter, business, or enterprise")
+			return
+		}
+		if plan != "starter" && !claims.IsPlatformAdmin {
+			WriteError(w, r, http.StatusForbidden, "FORBIDDEN", "Only platform administrators can provision non-starter plans directly")
 			return
 		}
 	}
@@ -83,18 +93,10 @@ func (h *OrganizationHandler) CreateOrganization(w http.ResponseWriter, r *http.
 		return
 	}
 
-	claims := middleware.GetClaims(r.Context())
-	actorID := "anonymous"
-	actorRole := "none"
-	if claims != nil {
-		actorID = claims.UserID
-		actorRole = claims.Role
-	}
-
 	_ = h.store.RecordAuditEvent(r.Context(), &models.AuditEvent{
 		OrganizationID: org.ID,
-		ActorID:        actorID,
-		ActorRole:      actorRole,
+		ActorID:        claims.UserID,
+		ActorRole:      claims.Role,
 		Action:         "ORGANIZATION_CREATE",
 		ResourceType:   "organization",
 		ResourceID:     org.ID,
@@ -455,7 +457,17 @@ func (h *OrganizationHandler) ListInvitations(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	WriteJSON(w, http.StatusOK, invitations)
+	canManageInvites := claims.IsPlatformAdmin || auth.HasPermission(claims.Role, auth.PermOrgWrite)
+	sanitized := make([]*models.Invitation, 0, len(invitations))
+	for _, inv := range invitations {
+		copyInv := *inv
+		if !canManageInvites {
+			copyInv.Token = ""
+		}
+		sanitized = append(sanitized, &copyInv)
+	}
+
+	WriteJSON(w, http.StatusOK, sanitized)
 }
 
 func (h *OrganizationHandler) RevokeInvitation(w http.ResponseWriter, r *http.Request, orgID, invID string) {
@@ -586,9 +598,13 @@ func (h *OrganizationHandler) AcceptInvitation(w http.ResponseWriter, r *http.Re
 	var targetUser *models.User
 
 	if claims != nil {
-		// Logged in user accepting invitation
+		// Logged in user accepting invitation: strictly enforce that authenticated user's email matches invitation email
 		targetUserID = claims.UserID
 		targetUser, _ = h.store.GetUser(r.Context(), targetUserID)
+		if targetUser == nil || !strings.EqualFold(strings.TrimSpace(targetUser.Email), strings.TrimSpace(inv.Email)) {
+			WriteError(w, r, http.StatusForbidden, "INVITATION_EMAIL_MISMATCH", "This invitation was issued for a different email address")
+			return
+		}
 	} else {
 		// Unauthenticated user accepting invitation
 		var req AcceptInvitationRequest
@@ -600,7 +616,7 @@ func (h *OrganizationHandler) AcceptInvitation(w http.ResponseWriter, r *http.Re
 		existingUser, err := h.store.GetUserByEmail(r.Context(), inv.Email)
 		if err == nil && existingUser != nil {
 			// Existing user: verify password
-			if req.Password == "" || !auth.VerifyPassword(req.Password, existingUser.PasswordHash) {
+			if req.Password == "" || len(req.Password) > 128 || !auth.VerifyPassword(req.Password, existingUser.PasswordHash) {
 				WriteError(w, r, http.StatusUnauthorized, "INVALID_CREDENTIALS", "Incorrect password for existing account")
 				return
 			}
@@ -613,8 +629,8 @@ func (h *OrganizationHandler) AcceptInvitation(w http.ResponseWriter, r *http.Re
 				WriteError(w, r, http.StatusBadRequest, "VALIDATION_FAILED", "Full name is required")
 				return
 			}
-			if len(req.Password) < 8 {
-				WriteError(w, r, http.StatusBadRequest, "VALIDATION_FAILED", "Password must be at least 8 characters")
+			if len(req.Password) < 8 || len(req.Password) > 128 {
+				WriteError(w, r, http.StatusBadRequest, "VALIDATION_FAILED", "Password must be between 8 and 128 characters")
 				return
 			}
 

@@ -227,11 +227,12 @@ type AuditExportItem struct {
 
 // AlertWebhookConfig represents a SIEM or webhook endpoint for forwarding critical events.
 type AlertWebhookConfig struct {
-	ID             string    `json:"id"`
-	OrganizationID string    `json:"organization_id"`
-	WebhookURL     string    `json:"webhook_url"`
-	SecretToken    string    `json:"secret_token,omitempty"`
-	Enabled        bool      `json:"enabled"`
-	EventsFilter   []string  `json:"events_filter"` // e.g. ["CRITICAL", "DENIED_UNAUTHORIZED"]
-	UpdatedAt      time.Time `json:"updated_at"`
+	ID               string    `json:"id"`
+	OrganizationID   string    `json:"organization_id"`
+	WebhookURL       string    `json:"webhook_url"`
+	SecretToken      string    `json:"secret_token,omitempty"`
+	SecretConfigured bool      `json:"secret_configured"`
+	Enabled          bool      `json:"enabled"`
+	EventsFilter     []string  `json:"events_filter"` // e.g. ["CRITICAL", "DENIED_UNAUTHORIZED"]
+	UpdatedAt        time.Time `json:"updated_at"`
 }

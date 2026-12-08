@@ -32,7 +32,7 @@ func (h *HealthHandler) Readiness(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	if err := h.store.Ping(ctx); err != nil {
-		WriteError(w, r, http.StatusServiceUnavailable, "DATABASE_UNAVAILABLE", "PostgreSQL database check failed: "+err.Error())
+		WriteError(w, r, http.StatusServiceUnavailable, "DATABASE_UNAVAILABLE", "PostgreSQL database connectivity check failed")
 		return
 	}
 
