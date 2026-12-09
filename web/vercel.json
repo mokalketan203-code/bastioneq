@@ -15,9 +15,9 @@
     }
   ],
   "rewrites": [
-    { "source": "/v1/(.*)", "destination": "https://REPLACE_WITH_YOUR_KOYEB_APP.koyeb.app/v1/$1" },
-    { "source": "/healthz", "destination": "https://REPLACE_WITH_YOUR_KOYEB_APP.koyeb.app/healthz" },
-    { "source": "/readyz", "destination": "https://REPLACE_WITH_YOUR_KOYEB_APP.koyeb.app/readyz" },
+    { "source": "/v1/(.*)", "destination": "https://bastioneq-api.onrender.com/v1/$1" },
+    { "source": "/healthz", "destination": "https://bastioneq-api.onrender.com/healthz" },
+    { "source": "/readyz", "destination": "https://bastioneq-api.onrender.com/readyz" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
