@@ -1,6 +1,11 @@
 # BastionEQ: Unified Microservice Communication & Workload Protection Platform
 
-BastionEQ is a security-first, unified microservice communication and workload protection platform designed for commercial enterprise use by multiple organizations across hybrid clouds, Kubernetes, Docker, and bare-metal/VM fleets.
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Go Version](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white)](go.mod)
+[![CI Pipeline](https://github.com/mokalketan203-code/bastioneq/actions/workflows/ci.yml/badge.svg)](https://github.com/mokalketan203-code/bastioneq/actions/workflows/ci.yml)
+[![Security Policy](https://img.shields.io/badge/Security-Policy-green.svg)](SECURITY.md)
+
+BastionEQ is an open-source, security-first microservice communication and workload protection platform designed for multi-tenant enterprise use across hybrid clouds, Kubernetes, Docker, and bare-metal/VM fleets.
 
 BastionEQ replaces fragmented networking and cybersecurity point solutions by unifying:
 1. **Cryptographic Workload Identity & Attestation** (SPIFFE/SPIRE standard).
@@ -130,7 +135,7 @@ To run the complete production-ready stack (PostgreSQL, Control Plane, Dashboard
 
 ```bash
 # Clone the repository
-git clone https://github.com/bastioneq/bastioneq.git
+git clone https://github.com/mokalketan203-code/bastioneq.git
 cd bastioneq
 
 # Copy the environment template
@@ -200,7 +205,7 @@ npm install
 npm run dev
 ```
 
-Visit `http://localhost:5173` to interact with the live dashboard.
+Visit `http://localhost:3000` to interact with the live dashboard.
 
 ---
 
@@ -249,8 +254,11 @@ TOKEN=$(curl -s -X POST http://localhost:8080/v1/auth/login \
 | `BASTIONEQ_DB_USER` | `bastioneq_admin` | Database username. |
 | `BASTIONEQ_DB_PASSWORD` | - | Database user password. |
 | `BASTIONEQ_DB_SSLMODE` | `disable` | PostgreSQL SSL mode: `require`, `verify-full`, or `disable`. |
+| `BASTIONEQ_DATABASE_URL` | - | Optional full PostgreSQL connection URI (e.g., Neon/RDS `?sslmode=require`). |
+| `PORT` | `8080` | PaaS fallback HTTP listener port when `BASTIONEQ_SERVER_PORT` is unset. |
 | `BASTIONEQ_SEED_DEFAULTS` | `true` | Automatically seed demo tenant, admin, and initial policies on fresh startup. |
 | `BASTIONEQ_JWT_SECRET` | - | Cryptographic HMAC-SHA256 secret key for signing session tokens (min 32 chars). |
+| `BASTIONEQ_CORS_ALLOWED_ORIGINS` | - | Comma-separated list of trusted CORS web origins. |
 | `BASTIONEQ_LOG_LEVEL` | `info` | Structured logging verbosity: `debug`, `info`, `warn`, `error`. |
 
 ---
@@ -280,3 +288,12 @@ cd web && npm run build
 # Lint Helm charts
 helm lint deployments/helm/bastioneq
 ```
+
+---
+
+## Contributing, Security & License
+
+- **Contributing**: See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, PR checks, and coding guidelines.
+- **Security Policy**: Please report vulnerabilities privately via [SECURITY.md](SECURITY.md).
+- **License**: Licensed under the **Apache License 2.0** — see [LICENSE](LICENSE) for full details.
+
