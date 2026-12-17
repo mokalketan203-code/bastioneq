@@ -700,6 +700,15 @@ func (m *MemoryStore) CreateWorkload(ctx context.Context, w *models.Workload) er
 	return nil
 }
 
+func copyWorkload(w *models.Workload) *models.Workload {
+	cp := *w
+	if w.LastHeartbeat != nil {
+		hb := *w.LastHeartbeat
+		cp.LastHeartbeat = &hb
+	}
+	return &cp
+}
+
 func (m *MemoryStore) GetWorkload(ctx context.Context, orgID, workloadID string) (*models.Workload, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -711,7 +720,7 @@ func (m *MemoryStore) GetWorkload(ctx context.Context, orgID, workloadID string)
 	if orgID != "" && w.OrganizationID != orgID {
 		return nil, ErrAccessDenied
 	}
-	return w, nil
+	return copyWorkload(w), nil
 }
 
 func (m *MemoryStore) ListWorkloads(ctx context.Context, orgID, envID string) ([]*models.Workload, error) {
@@ -722,7 +731,7 @@ func (m *MemoryStore) ListWorkloads(ctx context.Context, orgID, envID string) ([
 	for _, w := range m.workloads {
 		if w.OrganizationID == orgID {
 			if envID == "" || w.EnvironmentID == envID {
-				out = append(out, w)
+				out = append(out, copyWorkload(w))
 			}
 		}
 	}
@@ -741,7 +750,7 @@ func (m *MemoryStore) UpdateWorkload(ctx context.Context, w *models.Workload) er
 		return ErrAccessDenied
 	}
 	w.UpdatedAt = time.Now().UTC()
-	m.workloads[w.ID] = w
+	m.workloads[w.ID] = copyWorkload(w)
 	return nil
 }
 
